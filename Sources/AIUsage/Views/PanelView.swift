@@ -21,6 +21,8 @@ struct PanelView: View {
             }
             .padding(14)
             .frame(width: 300)
+            // One height whatever room is offered, so wrapping text is never squeezed onto fewer lines.
+            .fixedSize(horizontal: false, vertical: true)
             .background(PanelWindowAnchor())
         }
     }
