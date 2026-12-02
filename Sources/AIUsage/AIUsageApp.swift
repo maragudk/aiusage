@@ -13,6 +13,9 @@ struct AIUsageApp: App {
             MenuBarLabel(store: appDelegate.store)
         }
         .menuBarExtraStyle(.window)
+        // The default for this scene is `.contentMinSize`: the window grows with its content but never shrinks
+        // back, so the content ends up floating in the middle of a window that is too tall.
+        .windowResizability(.contentSize)
     }
 }
 
