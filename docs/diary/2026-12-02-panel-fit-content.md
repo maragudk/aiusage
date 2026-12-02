@@ -139,7 +139,7 @@ Requirement 1 says the window's height equals the content's fitting height. With
 Nothing failed in this step.
 
 ### What I learned
-- Both reviewers judged the missing log line for requirement 3 as fine: the requirement is conditional, and the app no longer corrects anything. Both also noted the cost, which is that a regression would be as silent as the original bug was. One suggested a detector in the anchor's resize handler that compares the window's height with the anchor view's own height, since the anchor view is exactly as tall as the content.
+- Both reviewers judged the missing log line for requirement 3 as fine: the requirement is conditional, and the app no longer corrects anything. Both also noted the cost, which is that a regression would be as silent as the original bug was. One suggested a detector in the anchor's resize handler that logs when the window's height differs from the content's. That would be cheap, because the anchor view is the content's background and so is exactly as tall as the content.
 - The retained log is much shorter than three days. Step 1's "no `panel repinned` line in the three days before" rests on about 36 hours of log.
 
 ### What was tricky
