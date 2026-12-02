@@ -1,6 +1,6 @@
 # Diary: Make the panel window fit its content
 
-Markus sent a screenshot of the open panel. Its frosted background is about 590 pt tall, but the content is about 455 pt and floats in the middle of it. The window's top edge is still under the menu bar icon: the `PanelWindowAnchor` from `/docs/diary/2026-11-12-fix-claude-keychain.md` logged no `panel repinned` line in the three days before. So this is a size bug, not a position bug. Markus's guess is that a message, such as a rate limit or a login refresh, made the content taller for a while, and the window never shrank after it went away. The goal is a panel window that always fits its content, with its top edge kept under the icon.
+Markus sent a screenshot of the open panel. Its frosted background is about 590 pt tall, but the content is about 455 pt and floats in the middle of it. The window's top edge is still under the menu bar icon: the `PanelWindowAnchor` from `/docs/diary/2026-11-12-fix-claude-keychain.md` logged no `panel repinned` line in the retained log, which goes back about 36 hours. So this is a size bug, not a position bug. Markus's guess is that a message, such as a rate limit or a login refresh, made the content taller for a while, and the window never shrank after it went away. The goal is a panel window that always fits its content, with its top edge kept under the icon.
 
 ## Step 1: Agree the requirements
 
@@ -13,7 +13,7 @@ Markus sent a screenshot of the open panel. Its frosted background is about 590 
 **Inferred intent:** The panel should look like a native menu bar panel at all times, with no empty frosted area around the content.
 
 ### What I did
-I read `/Sources/AIUsage/Views/PanelWindowAnchor.swift`, `/Sources/AIUsage/Views/PanelView.swift` and `/Sources/AIUsageKit/PanelPlacement.swift`. I also read Step 2 of the Keychain diary, which added the anchor. Then I searched the app log for `panel repinned` over the last three days and found no matches. I asked Markus when the bug happens and whether the builder may use Accessibility and Screen Recording. He doesn't know when it happens, and he granted the permissions.
+I read `/Sources/AIUsage/Views/PanelWindowAnchor.swift`, `/Sources/AIUsage/Views/PanelView.swift` and `/Sources/AIUsageKit/PanelPlacement.swift`. I also read Step 2 of the Keychain diary, which added the anchor. Then I searched the app log for `panel repinned` with `--last 3d` and found no matches. The retained log turned out to go back only about 36 hours. I asked Markus when the bug happens and whether the builder may use Accessibility and Screen Recording. He doesn't know when it happens, and he granted the permissions.
 
 Requirements given to the builder:
 - After every content change, the panel window's height equals the content's height, and its width stays at 300 pt. That covers changes while the panel is open, changes while it is closed, and the next open.
@@ -153,3 +153,48 @@ The first test run of the full suite printed two summaries, one per test target,
 ### Future work
 - The on-screen verification, after Markus's go-ahead.
 - The lead's answer on requirement 3.
+
+## Step 4: Skip the on-screen session and install
+
+**Author:** panel-builder
+
+### Prompt Context
+
+**Verbatim prompt:** Markus decided to skip the on-screen check: we assume the fix works, and he'll tell us if he sees the bug again in normal use. Wrap up: 1. Keep the telemetry out. I agree with your reasoning. 2. Run `script/install` from the committed tree, so the fixed build replaces the scratch build in his menu bar. That restarts the menu bar item once, which is fine. Don't click the item or open the panel, and take no captures. Afterwards, check that the installed build is the one running (its PID and path) and that its log shows `fetch ok` for the providers. 3. Delete everything you left in the scratchpad [...] 4. Add a diary step with the diary skill: Markus skipped the on-screen session. Record what stays unverified [...] I edited my own Step 1 to say the log goes back about 36 hours. That edit is uncommitted in the worktree, so include it in your commit. 5. Commit, and report back briefly [...]
+**Interpretation:** Install the committed build without touching the panel, clean up, and write down honestly what was never checked on screen.
+**Inferred intent:** Markus would rather find out in normal use than have his screen taken over for two minutes, and wants the record to say which claims rest on evidence and which on assumption.
+
+### What I did
+I ran `script/install` from the committed tree at `df2c50a`. It quit the scratch build (PID 54397), installed to `/Applications/AIUsage.app` and launched it. I did not click the menu bar item, open the panel or take a capture.
+
+Afterwards the only AIUsage process was PID 56960, started at 10:53:04 from `/Applications/AIUsage.app/Contents/MacOS/AIUsage`. Its binary references `windowResizability` and holds no probe strings, and `codesign --verify --strict` accepts it. The log shows `launched version=0.1.0`, then `fetch ok provider=codex limits=1`, `fetch ok provider=claude limits=2` and `fetch ok provider=antigravity limits=2`.
+
+I deleted everything in the scratchpad: the probe source and its patch, the helper scripts and tools, the two prebuilt probe apps, the saved app log, and all captures, including the four I had listed for the lead. No log line was added for requirement 3; the lead agreed that the app has nothing to correct.
+
+### Why
+The fixed build has to replace the scratch build, which carried the probe and only the first of the two changes. Everything else in this step is cleanup and record keeping.
+
+### What worked
+The install went through on the first try, and all three providers fetched within a second of launch.
+
+### What didn't work
+Nothing failed in this step.
+
+### What I learned
+What was shown in the real app, on macOS 27.2, all with probe builds made before the final commit:
+- Without the fix, the window grows from 453 to 591 pt with the content and stays at 591 when the content returns to 453, open and closed.
+- With `.windowResizability(.contentSize)` alone, the window follows the content both ways, open (453, 591, 453) and closed (453, 591, 453, 395, 453), and its top edge doesn't move.
+
+### What was tricky
+Nothing in this step.
+
+### What warrants review
+These were never checked on screen, and are assumed to work:
+- The final commit in the real window. The `fixedSize` on the content was added after the last real-window measurement. It is covered by `/Tests/AIUsageTests/PanelViewTests.swift`, which measures the content without a window.
+- The planted fault on screen with the final commit. The fault was only seen with the first probe build, before the fix existed.
+- A repair status long enough to wrap, in the real window.
+- The installed build's panel. I checked the process, its path, its binary and its log, not its window.
+- macOS 15 and 26.
+
+### Future work
+Markus should watch for the bug in normal use: a panel whose frosted background is taller than its content, with the content floating in the middle. If he sees it, there is no log line that would show it, so the first step is to look at the window again, as in Step 2.
