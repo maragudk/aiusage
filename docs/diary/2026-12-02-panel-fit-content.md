@@ -66,7 +66,7 @@ One run with the panel open reproduced the bug:
 | errors gone | 300 × 591 | 453 | 453 / none |
 | closed | 300 × 591 | 453 | 453 / none |
 
-The window's top stayed at y = 2124 throughout. The 591 pt is exactly what Markus's window had, and the app log shows Claude and Codex failing with `category=network` at 07:42, 07:58 and 08:14 that morning, while Antigravity had an expired login. So the window grew while it was closed and never shrank.
+The window's top stayed at y = 2124 throughout. The 591 pt is exactly what Markus's window had: the height with an error that keeps the last data in all three sections at once. The log doesn't show when that happened. It goes back only to 30 November 22:27, and in that time Antigravity never had such an error. On the morning of 2 December, Claude and Codex failed with `category=network` at 07:42, 07:58 and 08:14 while Antigravity had an expired login, which by the heights measured here comes to about 487 pt, not 591. So the window most likely grew earlier in the life of the process, which had been running since 24 November, and never shrank.
 
 The fix is one line in `/Sources/AIUsage/AIUsageApp.swift`: `.windowResizability(.contentSize)` on the `MenuBarExtra` scene. With it, the same run gave 453, 591, 453 and 453, with a minimum and maximum of the same height at each step and the top still at 2124.
 
@@ -81,7 +81,7 @@ A `MenuBarExtra` scene has automatic window resizability, which for every scene 
 - A real mouse click, posted as a `CGEvent` at the menu bar item's position, opens the panel. `screencapture -x -o -l <window id>` then captures only the panel window, so no other window ends up in the image.
 - `CGWindowListCopyWindowInfo` with `.optionAll` lists the panel window with its size while it is closed. That shows a stuck window without opening it.
 - The probe log made the cause visible at once: the minimum height followed the content, and there was no maximum.
-- `swift test` passes with the fix: 149 tests in 18 suites.
+- `swift test` passes with the fix: 10 tests in the app's test target and 149 in the kit's.
 
 ### What didn't work
 - `osascript -e 'tell application "System Events" to tell process "AIUsage" to click menu bar item 1 of menu bar 2'` returned the item but opened nothing, as earlier builders found. `perform action "AXPress"` did the same. Posting the click to the process with `CGEvent.postToPid` didn't open it either.
@@ -101,8 +101,55 @@ Opening the panel takes a real click, which moves Markus's pointer to the menu b
 
 ### What warrants review
 - `/Sources/AIUsage/AIUsageApp.swift`: the one added modifier and its comment.
+- Every measurement is from this Mac, on macOS 27.2. The package supports macOS 15 and later, and I didn't check that a `MenuBarExtra` window follows `windowResizability` there, or that it shrinks from the top.
 - Requirement 3 asks for a log line when the app corrects the window size itself. With this fix the app never does, because SwiftUI resizes the window, so there is no such line. I asked the lead whether that is acceptable.
 - Still to do on screen, after Markus's go-ahead: the scenario against the fixed probe build, the same against the build without the fix, then `script/install` and one open of the installed build.
 
 ### Future work
 None beyond the on-screen verification.
+
+## Step 3: Self-review, and one height for the content
+
+**Author:** panel-builder
+
+### Prompt Context
+
+**Verbatim prompt:** When you're done, self-review your diff as your builder instructions say, address what's real, and report back with: the root cause you found, what you changed, how you verified it (with the before and after numbers), anything you couldn't verify, and the paths of any captures for me.
+**Interpretation:** Run the code-review skill over the commit, fix what two independent reviewers agree on, and record the rest.
+**Inferred intent:** The lead wants the change checked by someone who didn't write it before Markus is asked to watch his screen for the verification.
+
+### What I did
+I ran the code-review skill: two reviewers read commit `cc0470f` independently, with orders not to touch the screen or the running app. They agreed on four points, and I addressed all four.
+
+1. `.contentSize` bounds the window by the content's smallest and largest heights, not by one fitting height. The two were equal in every state I had measured, but nothing made them so: wrapping text without `fixedSize` can be squeezed onto fewer lines. I wrote `/Tests/AIUsageTests/PanelViewTests.swift` first. It hosts `PanelView` in an `NSHostingController`, with a limit whose name wraps, and asks for its size in a room 0 pt tall and in one 10,000 pt tall. It failed with 146 pt against 178 pt. Then I added `.fixedSize(horizontal: false, vertical: true)` to the content in `/Sources/AIUsage/Views/PanelView.swift`, and it passed.
+2. Step 2 said the window reached 591 pt during the network errors on the morning of 2 December. The numbers in the same step contradict that. I corrected the paragraph.
+3. The comment in `/Sources/AIUsage/AIUsageApp.swift` called `.contentMinSize` the default. The default is `.automatic`, which acts as `.contentMinSize` for this scene. I reworded it.
+4. Step 2 didn't say that everything was measured on one macOS version. I added that to its review notes.
+
+I rebuilt the two probe builds for the on-screen session from the new commit, and added a state with a repair status long enough to wrap to the probe and to the scenario.
+
+### Why
+Requirement 1 says the window's height equals the content's fitting height. With a smallest and a largest height that differ, the window could again rest at a height that is neither, which is the original bug in a smaller form. Fixing the content's height removes the condition instead of relying on it.
+
+### What worked
+- `NSHostingController.sizeThatFits(in:)` measures the real `PanelView` without a window, so this part needed nothing on screen and has a permanent test.
+- `swift test` passes: 11 tests in the app's test target and 149 in the kit's.
+
+### What didn't work
+Nothing failed in this step.
+
+### What I learned
+- Both reviewers judged the missing log line for requirement 3 as fine: the requirement is conditional, and the app no longer corrects anything. Both also noted the cost, which is that a regression would be as silent as the original bug was. One suggested a detector in the anchor's resize handler that compares the window's height with the anchor view's own height, since the anchor view is exactly as tall as the content.
+- The retained log is much shorter than three days. Step 1's "no `panel repinned` line in the three days before" rests on about 36 hours of log.
+
+### What was tricky
+The first test run of the full suite printed two summaries, one per test target, and I had quoted only the second one in Step 2. I corrected the count there.
+
+### What warrants review
+- `/Sources/AIUsage/Views/PanelView.swift`: the `fixedSize` sits after `.frame(width: 300)`, so the width stays fixed at 300 pt and only the height is taken from the content.
+- `/Tests/AIUsageTests/PanelViewTests.swift`: it tests the content, not the window. That the window follows is what the on-screen scenario shows.
+- Raised by one reviewer only, and not changed: nothing.
+
+### Future work
+- The on-screen verification, after Markus's go-ahead.
+- The lead's answer on requirement 3.
