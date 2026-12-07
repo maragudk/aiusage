@@ -3,19 +3,22 @@ import SwiftUI
 /// The panel that opens from the menu bar icon.
 struct PanelView: View {
     let store: UsageStore
-    /// Whether option was held when the panel opened. `OptionClickReader` sets it on each opening.
-    @State private var openedWithOption: Bool
+    @State private var openedWithOption = false
 
-    init(store: UsageStore, openedWithOption: Bool = false) {
-        self.store = store
-        _openedWithOption = State(initialValue: openedWithOption)
+    var body: some View {
+        PanelContent(store: store, openedWithOption: openedWithOption)
+            .background(PanelWindowAnchor())
+            .background(OptionClickReader(openedWithOption: $openedWithOption))
     }
+}
 
-    /// The footer, with Launch at login and Quit, shows on option-click. With no section to show it shows anyway, so
-    /// the panel is never empty and the app can always be quit.
-    static func showsFooter(openedWithOption: Bool, hasSections: Bool) -> Bool {
-        openedWithOption || !hasSections
-    }
+/// The provider sections, and the footer if the panel was opened with option held.
+///
+/// The footer also shows when there is no section to show, so the panel is never empty and the app can always be
+/// quit.
+struct PanelContent: View {
+    let store: UsageStore
+    let openedWithOption: Bool
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
@@ -29,7 +32,7 @@ struct PanelView: View {
                         store.repairLogin(for: section.id)
                     }
                 }
-                if Self.showsFooter(openedWithOption: openedWithOption, hasSections: !sections.isEmpty) {
+                if openedWithOption || sections.isEmpty {
                     if !sections.isEmpty {
                         Divider()
                     }
@@ -44,8 +47,6 @@ struct PanelView: View {
             .frame(width: 300)
             // One height whatever room is offered, so wrapping text is never squeezed onto fewer lines.
             .fixedSize(horizontal: false, vertical: true)
-            .background(PanelWindowAnchor())
-            .background(OptionClickReader(isOptionHeld: $openedWithOption))
         }
     }
 }

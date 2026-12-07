@@ -1,30 +1,29 @@
+import AIUsageKit
 import AppKit
 import SwiftUI
 
-/// Tells whether option was held when the panel opened.
+/// Tells whether option was held when the window this view is in last opened, and `false` while it is closed.
 ///
-/// A `.window` style `MenuBarExtra` gives its content no click event, and its window lives on between openings, so
-/// `onAppear` is no sign of an opening. The window does become key each time it opens, which `PanelWindowAnchor`
-/// relies on too, so this reads the modifier keys then. That happens once per opening, so pressing or releasing option
-/// while the panel is open changes nothing.
-///
-/// Once the window is off screen, the value goes back to `false`. A normal click, the common case, then opens the
-/// panel at its final height, instead of with the last option-click's footer that it has to drop.
+/// A `.window` style `MenuBarExtra` gives its content no click event. Observed on macOS 27.2, its window is kept
+/// between openings, so `onAppear` is no sign of an opening, but it becomes key each time it opens. So this reads the
+/// modifier keys when the window becomes key, and `PanelOpening` keeps the first answer until the window is off
+/// screen again.
 struct OptionClickReader: NSViewRepresentable {
-    @Binding var isOptionHeld: Bool
+    @Binding var openedWithOption: Bool
 
     func makeNSView(context: Context) -> ReaderView {
         let view = ReaderView()
-        view.isOptionHeld = $isOptionHeld
+        view.openedWithOption = $openedWithOption
         return view
     }
 
     func updateNSView(_ view: ReaderView, context: Context) {
-        view.isOptionHeld = $isOptionHeld
+        view.openedWithOption = $openedWithOption
     }
 
     final class ReaderView: NSView {
-        var isOptionHeld: Binding<Bool>?
+        var openedWithOption: Binding<Bool>?
+        private var opening = PanelOpening()
         private var observers: [any NSObjectProtocol] = []
 
         override func viewDidMoveToWindow() {
@@ -36,41 +35,56 @@ struct OptionClickReader: NSViewRepresentable {
             guard let window else {
                 return
             }
-            let center = NotificationCenter.default
             observers = [
-                center.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) {
-                    [weak self] _ in
-                    MainActor.assumeIsolated {
-                        self?.set(NSEvent.modifierFlags.contains(.option))
-                    }
-                },
-                center.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main) {
-                    [weak self] _ in
-                    MainActor.assumeIsolated {
-                        // A key window is still open, even if hidden, for example by a sleeping display.
-                        guard let window = self?.window, !window.occlusionState.contains(.visible), !window.isKeyWindow
-                        else {
-                            return
-                        }
-                        self?.set(false)
-                    }
-                },
+                observe(NSWindow.didBecomeKeyNotification, of: window) { $0.becameKey(optionHeld: Self.isOptionHeld) },
+                // A window that is merely covered, or on a sleeping display, is still visible, so it stays open.
+                observe(NSWindow.didChangeOcclusionStateNotification, of: window) { $0.closeIfOffScreen() },
+                observe(NSWindow.didResignKeyNotification, of: window) { $0.closeIfOffScreen() },
             ]
-            // In case the window became key before this view was in it. Later, because SwiftUI may be updating views
-            // right now, and state mustn't change during an update.
+            // In case the window became key before this view was in it. The state changes later, because SwiftUI
+            // may be updating its views right now.
             if window.isKeyWindow {
-                let isOption = NSEvent.modifierFlags.contains(.option)
+                let optionHeld = Self.isOptionHeld
                 DispatchQueue.main.async { [weak self] in
-                    self?.set(isOption)
+                    self?.becameKey(optionHeld: optionHeld)
                 }
             }
         }
 
-        private func set(_ value: Bool) {
-            guard let isOptionHeld, isOptionHeld.wrappedValue != value else {
+        private func observe(
+            _ name: NSNotification.Name, of window: NSWindow, handle: @escaping @MainActor (ReaderView) -> Void
+        ) -> any NSObjectProtocol {
+            NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    if let self {
+                        handle(self)
+                    }
+                }
+            }
+        }
+
+        private static var isOptionHeld: Bool {
+            NSEvent.modifierFlags.contains(.option)
+        }
+
+        private func becameKey(optionHeld: Bool) {
+            opening.becameKey(optionHeld: optionHeld)
+            publish()
+        }
+
+        private func closeIfOffScreen() {
+            guard let window, !window.isVisible else {
                 return
             }
-            isOptionHeld.wrappedValue = value
+            opening.closed()
+            publish()
+        }
+
+        private func publish() {
+            guard let openedWithOption, openedWithOption.wrappedValue != opening.withOption else {
+                return
+            }
+            openedWithOption.wrappedValue = opening.withOption
         }
     }
 }
