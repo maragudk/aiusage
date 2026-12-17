@@ -1,24 +1,77 @@
 #!/usr/bin/env bash
-# Builds AIUsage.app, signs it, copies it to /Applications and (re)launches it.
+# Builds AIUsage.app and the aiusage command, signs them, copies the app to /Applications and (re)launches it,
+# and copies the command to ~/.local/bin/aiusage.
 #
 # Signs with the first "Apple Development" identity if there is one, and ad-hoc otherwise.
 # A stable identity matters: the Keychain's "Always Allow" is tied to the code signature,
 # so an ad-hoc signed build asks for Keychain access again after every rebuild.
 #
-# Usage: script/install          build, install and launch
-#        script/install --build  only build and sign .build/AIUsage.app
+# Usage: script/install          build and install both, and launch the app
+#        script/install --build  only build and sign .build/AIUsage.app and .build/aiusage
+#        script/install --cli    only build, sign and install the aiusage command
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+
+mode="${1:-all}"
+case "$mode" in
+	all | --build | --cli) ;;
+	*)
+		echo "Usage: script/install [--build | --cli]" >&2
+		exit 2
+		;;
+esac
 
 version="${VERSION:-0.1.0}"
 bundle_id="dk.maragu.aiusage"
 app=".build/AIUsage.app"
 destination="/Applications/AIUsage.app"
+cli=".build/aiusage"
+cli_destination="${HOME}/.local/bin/aiusage"
 
-echo "Building release binary…"
+identity="$(security find-identity -v -p codesigning | awk '/"Apple Development/ { print $2; exit }')"
+
+# Signs the app bundle or binary at $1 with the identifier $2.
+sign() {
+	if [[ -n "$identity" ]]; then
+		echo "Signing $1 with Apple Development identity ${identity}…"
+		codesign --force --options runtime --timestamp=none --identifier "$2" --sign "$identity" "$1"
+	else
+		echo "No Apple Development identity found. Signing $1 ad-hoc; the Keychain will ask again after each rebuild."
+		codesign --force --options runtime --identifier "$2" --sign - "$1"
+	fi
+	codesign --verify --strict "$1"
+}
+
+# Signs a copy of the built command as .build/aiusage. Expects $bin_path.
+build_cli() {
+	rm -f "$cli"
+	cp "$bin_path/AIUsageCLI" "$cli"
+	sign "$cli" "${bundle_id}.cli"
+}
+
+# Copies the command to ~/.local/bin. Copying to a new file and moving it into place replaces the old binary
+# instead of writing into it, which macOS would refuse to run because its cached code signature no longer matches.
+install_cli() {
+	echo "Installing to ${cli_destination}…"
+	mkdir -p "$(dirname "$cli_destination")"
+	cp "$cli" "${cli_destination}.new"
+	mv -f "${cli_destination}.new" "$cli_destination"
+}
+
+if [[ "$mode" == "--cli" ]]; then
+	echo "Building the aiusage command…"
+	swift build -c release --product AIUsageCLI
+	bin_path="$(swift build -c release --show-bin-path)"
+	build_cli
+	install_cli
+	exit 0
+fi
+
+echo "Building release binaries…"
 swift build -c release
 bin_path="$(swift build -c release --show-bin-path)"
+build_cli
 
 echo "Assembling ${app}…"
 rm -rf "$app"
@@ -62,20 +115,14 @@ cat > "$app/Contents/Info.plist" <<EOF
 EOF
 plutil -lint -s "$app/Contents/Info.plist"
 
-identity="$(security find-identity -v -p codesigning | awk '/"Apple Development/ { print $2; exit }')"
-if [[ -n "$identity" ]]; then
-	echo "Signing with Apple Development identity ${identity}…"
-	codesign --force --options runtime --timestamp=none --identifier "$bundle_id" --sign "$identity" "$app"
-else
-	echo "No Apple Development identity found. Signing ad-hoc; the Keychain will ask again after each rebuild."
-	codesign --force --options runtime --identifier "$bundle_id" --sign - "$app"
-fi
-codesign --verify --strict "$app"
+sign "$app" "$bundle_id"
 
-if [[ "${1:-}" == "--build" ]]; then
-	echo "Built ${app}."
+if [[ "$mode" == "--build" ]]; then
+	echo "Built ${app} and ${cli}."
 	exit 0
 fi
+
+install_cli
 
 if pgrep -x AIUsage > /dev/null; then
 	echo "Quitting the running AIUsage…"
