@@ -41,15 +41,17 @@ In the app, neither step runs unless you click the button. The [`aiusage` comman
 
 ### Antigravity
 
-The app calls `POST https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary`, the undocumented endpoint that the `agy` CLI itself uses. It authenticates with the OAuth token that `agy` keeps in the login Keychain, in a generic password with the service `gemini`. `agy` 1.6 and later use the account `antigravity-unified`, and keep the token in `~/.gemini/antigravity-cli/antigravity-oauth-token-unified` instead when they don't use the Keychain. The app reads that item, or else that file. If neither exists, it reads the login of older versions: the account `antigravity`, or else `~/.gemini/antigravity-cli/antigravity-oauth-token`, where those versions keep the token when `SSH_TTY` is set.
+The app authenticates with the OAuth token that `agy` keeps in the login Keychain, in a generic password with the service `gemini`. `agy` 1.6 and later use the account `antigravity-unified`, and keep the token in `~/.gemini/antigravity-cli/antigravity-oauth-token-unified` instead when they don't use the Keychain. The app reads that item, or else that file. If neither exists, it reads the login of older versions: the account `antigravity`, or else `~/.gemini/antigravity-cli/antigravity-oauth-token`, where those versions keep the token when `SSH_TTY` is set.
 
-The app sends the User-Agent of Antigravity's own client, because the endpoint answers other clients with HTTP 403 `SUBSCRIPTION_REQUIRED`. If the endpoint gives the app that answer too, the panel says that Google reports no Antigravity subscription for the account.
+With the login of `agy` 1.6 and later, the app calls `GET https://aicode.googleapis.com/v1alpha/remote:getUserQuotaSummary`, the undocumented endpoint that `agy usage` uses. With the login of older versions, it calls `POST https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary`, which those versions use. For the newer login, that older endpoint answers with one bucket per model and no limits.
+
+The app sends the User-Agent of Antigravity's own client, because both endpoints answer other clients with HTTP 403. If the older endpoint answers the app with `SUBSCRIPTION_REQUIRED` too, the panel says that Google reports no Antigravity subscription for the account.
 
 The app looks for the CLI at `~/.local/bin/agy`, `/opt/homebrew/bin/agy` and `/usr/local/bin/agy`. If it finds neither the CLI nor a token file, it hides the Antigravity section.
 
 The panel shows a row for each model group and window, such as "Gemini · 5-hour" and "Gemini · Weekly". The percentage is the part of the quota that you have used. A new group appears without a code change. The panel doesn't show disabled limits, and it doesn't show the limits for third-party models, such as Claude and GPT, that Antigravity also offers. It recognises those by their limit IDs, which start with `3p-`.
 
-Google's API leaves out a value when it is zero, so a limit without a remaining fraction is fully used. The panel shows such a limit as 100% if it has a window or a reset time, and skips it otherwise.
+Google's API leaves out a value when it is zero, so a limit without a remaining fraction is fully used. The panel shows such a limit as 100% if it has a window or a reset time, and skips it otherwise. If no limit in an answer has a window or a reset time, the panel says "Antigravity returned no usage limits." instead of showing rows that mean nothing.
 
 The access token lasts one hour, and `agy` renews it only while it runs. The app doesn't renew it, because that would need Antigravity's OAuth client secret. After an hour without `agy`, the panel therefore shows "Antigravity login expired." and a "Refresh Antigravity login" button.
 
@@ -137,7 +139,7 @@ The app reads credentials that belong to other tools, so it handles them careful
 
 - **Read only.** The app never writes a Keychain item, its access settings, `auth.json` or the Antigravity token file, and it never refreshes a token itself. Claude Code rotates its token, and a Codex refresh token works only once, so a refresh from another app could log those tools out. The app only asks Codex and `agy` to refresh their own logins, and only when you click that provider's button. The `aiusage` command asks them without a click, but only in ways that can't open a browser or use quota.
 - **Re-read on every refresh.** The app reads credentials again for each request and keeps them in memory only for that request.
-- **Sent only to the provider.** Tokens go only to `api.anthropic.com`, `chatgpt.com` and `daily-cloudcode-pa.googleapis.com` over HTTPS. The app refuses redirects, so a token can't be sent anywhere else, and it doesn't store cookies or cache responses.
+- **Sent only to the provider.** Tokens go only to `api.anthropic.com`, `chatgpt.com`, `daily-cloudcode-pa.googleapis.com` and `aicode.googleapis.com` over HTTPS. The app refuses redirects, so a token can't be sent anywhere else, and it doesn't store cookies or cache responses.
 - **No secrets in logs.** The app logs with `os.Logger` under the subsystem `dk.maragu.aiusage`. It records only the provider, the HTTP status and an error category, and never tokens, headers or response bodies. Each refresh logs a `refresh` line and then one `fetch ok` or `fetch failed` line per provider. To read the log:
 
   ```sh
