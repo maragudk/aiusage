@@ -6,13 +6,13 @@ struct Report: Equatable {
     struct Section: Equatable {
         let name: String
         let outcome: Outcome
-        /// Whether the provider was named on the command line, which makes "not set up" an error.
+        /// Whether the provider was named on the command line, which makes "not set up" and "not logged in" errors.
         var isNamed = false
 
         var succeeded: Bool {
             switch outcome {
             case .limits: true
-            case .notSetUp: !isNamed
+            case .notSetUp, .failed(.notLoggedIn): !isNamed
             case .failed: false
             }
         }
@@ -27,7 +27,8 @@ struct Report: Equatable {
 
     let sections: [Section]
 
-    /// 0 when every provider shown worked, and 1 otherwise.
+    /// 0 when every provider shown worked, apart from unnamed providers that aren't set up or logged in, and 1
+    /// otherwise.
     var exitStatus: Int32 {
         sections.allSatisfy(\.succeeded) ? 0 : 1
     }

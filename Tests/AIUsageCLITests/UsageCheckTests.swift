@@ -111,6 +111,22 @@ struct UsageCheckTests {
     }
 
     @Test
+    func `a provider that isn't logged in says so, and is an error only when named`() async {
+        let message = "No Antigravity login found. Run agy and log in first."
+        let antigravity = FakeProvider(id: "antigravity", canRefresh: true, results: [.failure(.notLoggedIn(message)), .failure(.notLoggedIn(message))])
+        let all = await UsageCheck.run(providers: [FakeProvider(id: "claude"), antigravity], named: [])
+        #expect(all.sections.map(\.outcome) == [.limits([]), .failed(.notLoggedIn(message))])
+        #expect(all.exitStatus == 0)
+        #expect(all.text(now: Date()).contains("Antigravity\n  \(message)\n"))
+
+        let named = await UsageCheck.run(providers: [FakeProvider(id: "claude"), antigravity], named: ["antigravity"])
+        #expect(named.sections.map(\.outcome) == [.failed(.notLoggedIn(message))])
+        #expect(named.exitStatus == 1)
+        // Not being logged in isn't an expired login, so there is nothing to refresh.
+        #expect(antigravity.refreshCount == 0)
+    }
+
+    @Test
     func `one provider's error leaves the others shown`() async {
         let providers = [
             FakeProvider(id: "claude", results: [.failure(.rateLimited(retryAfter: nil))]),

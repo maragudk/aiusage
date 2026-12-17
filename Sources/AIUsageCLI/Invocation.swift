@@ -14,8 +14,9 @@ enum Invocation: Equatable {
         Prints how much of each subscription limit you have used, with when it resets, for Claude, Codex and
         Antigravity. Without arguments, it prints every provider.
 
-        Exit status: 0 when every provider shown worked, 1 when one failed or a named provider isn't set up,
-        and 2 for an unknown argument.
+        Exit status: 0 when every provider shown worked, 1 when one failed or a named provider isn't set up or
+        logged in, and 2 for an unknown argument. A provider you didn't name that isn't set up or logged in
+        doesn't count as failed.
 
         """
 

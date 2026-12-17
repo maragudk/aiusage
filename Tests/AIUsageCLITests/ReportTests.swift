@@ -113,8 +113,13 @@ struct ReportTests {
         ([.init(name: "Codex", outcome: .notSetUp, isNamed: true)], 1),
         ([.init(name: "Claude", outcome: .limits([])), .init(name: "Codex", outcome: .failed(.network))], 1),
         ([.init(name: "Claude", outcome: .failed(.loginExpired("x")), isNamed: true)], 1),
+        ([.init(name: "Claude", outcome: .limits([])), .init(name: "Antigravity", outcome: .failed(.notLoggedIn("x")))], 0),
+        ([.init(name: "Antigravity", outcome: .failed(.notLoggedIn("x")), isNamed: true)], 1),
+        ([.init(name: "Claude", outcome: .failed(.loginExpired("x")))], 1),
+        ([.init(name: "Claude", outcome: .failed(.unsupported("x")))], 1),
+        ([.init(name: "Claude", outcome: .failed(.keychainDenied))], 1),
     ] as [([Report.Section], Int32)])
-    func `the exit status is 0 only when every provider shown worked`(sections: [Report.Section], expected: Int32) {
+    func `the exit status is 0 only when every provider shown worked, or wasn't named and isn't set up or logged in`(sections: [Report.Section], expected: Int32) {
         #expect(Report(sections: sections).exitStatus == expected)
     }
 }
