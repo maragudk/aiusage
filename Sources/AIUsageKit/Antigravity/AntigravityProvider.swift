@@ -33,7 +33,7 @@ public struct AntigravityProvider: UsageProvider {
     private let tokenFile: URL
     private let locateAgy: @Sendable () -> URL?
     private let now: @Sendable () -> Date
-    private let run: AntigravityLoginRepair.Runner
+    private let run: AntigravityTokenRefresh.Runner
     /// The expiry of the login that `agy` last failed to refresh, so the panel can say to log in again.
     private let failedRefresh = FailedRefresh()
 
@@ -64,7 +64,7 @@ public struct AntigravityProvider: UsageProvider {
         tokenFile: URL,
         locateAgy: @escaping @Sendable () -> URL?,
         now: @escaping @Sendable () -> Date,
-        run: @escaping AntigravityLoginRepair.Runner = Command.run
+        run: @escaping AntigravityTokenRefresh.Runner = Command.run
     ) {
         self.http = http
         self.readCredentials = readCredentials
@@ -84,7 +84,10 @@ public struct AntigravityProvider: UsageProvider {
         guard let agy = locateAgy() else {
             return nil
         }
-        let repair = AntigravityLoginRepair(agy: agy, checkLogin: { [self] in await checkLoginAfterRefresh(agyResult: $0) }, runCommand: run)
+        let repair = AntigravityLoginRepair(
+            refresh: AntigravityTokenRefresh(agy: agy, runCommand: run),
+            checkLogin: { [self] in await checkLoginAfterRefresh(agyResult: $0) }
+        )
         return LoginRepair(
             title: "Refresh Antigravity login",
             help: "Runs agy models, which lets agy refresh its own login. It doesn't use any of your Antigravity quota.",
@@ -92,15 +95,14 @@ public struct AntigravityProvider: UsageProvider {
         )
     }
 
-    /// Runs `agy models`, as the repair does, but doesn't check the login afterwards: the caller fetches again.
+    /// Runs `agy models`, which renews the login without a browser. Doesn't check the login afterwards.
     public var loginRefresh: LoginRefresh? {
         guard let agy = locateAgy() else {
             return nil
         }
-        let repair = AntigravityLoginRepair(agy: agy, checkLogin: { _ in true }, runCommand: run)
+        let refresh = AntigravityTokenRefresh(agy: agy, runCommand: run)
         return LoginRefresh(failureMessage: Self.refreshFailedMessage) {
-            let result = await repair.refresh()
-            Log.login.notice("agy models result=\(AntigravityLoginRepair.describe(result), privacy: .public)")
+            _ = await refresh.run()
         }
     }
 

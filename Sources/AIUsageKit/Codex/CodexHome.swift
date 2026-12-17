@@ -27,4 +27,13 @@ enum CodexHome {
     static func locateCLI(candidates: [URL] = cliCandidates()) -> URL? {
         candidates.first { FileManager.default.isExecutableFile(atPath: $0.path) }
     }
+
+    /// This process's environment with the CLI's directory and the usual system paths on `PATH`,
+    /// since a GUI app doesn't get the shell's `PATH`.
+    static func environment(for codex: URL) -> [String: String] {
+        var environment = ProcessInfo.processInfo.environment
+        let paths = [codex.deletingLastPathComponent().path, "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
+        environment["PATH"] = (paths + [environment["PATH"]].compactMap(\.self)).joined(separator: ":")
+        return environment
+    }
 }

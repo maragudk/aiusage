@@ -18,7 +18,7 @@ struct AntigravityProviderTests {
         credentials: Data?,
         agy: URL? = URL(filePath: "/bin/echo"),
         tokenFile: URL = URL(filePath: "/nonexistent/antigravity-oauth-token"),
-        run: @escaping AntigravityLoginRepair.Runner = { _, _, _, _, _ in .exited(status: 0, output: Data()) }
+        run: @escaping AntigravityTokenRefresh.Runner = { _, _, _, _, _ in .exited(status: 0, output: Data()) }
     ) -> AntigravityProvider {
         AntigravityProvider(
             http: http,
@@ -147,15 +147,13 @@ struct AntigravityProviderTests {
         #expect(environment["BROWSER"] == directory.appending(path: "open").path)
         #expect(environment["PATH"]?.hasPrefix("\(directory.path):/Users/someone/.local/bin:") == true)
         #expect(!FileManager.default.fileExists(atPath: directory.path))
-        // The caller retries the fetch, so the refresh itself sends no request.
+        // The refresh doesn't check the login itself.
         #expect(http.sentRequests.isEmpty)
     }
 
     @Test
-    func `there is no login refresh without agy`() throws {
-        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        try Data().write(to: file)
-        #expect(provider(http: FakeHTTPClient(), credentials: nil, agy: nil, tokenFile: file).loginRefresh == nil)
+    func `there is no login refresh without agy`() {
+        #expect(provider(http: FakeHTTPClient(), credentials: nil, agy: nil).loginRefresh == nil)
     }
 
     @Test

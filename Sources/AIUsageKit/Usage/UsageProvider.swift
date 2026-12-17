@@ -40,7 +40,7 @@ public struct LoginRepair: Sendable {
 }
 
 /// Lets a provider's owning tool renew its own expired login without the user: it never opens a browser or asks for
-/// anything, and it uses none of the subscription's quota. The command-line tool runs it on its own; the app doesn't.
+/// anything, and it uses none of the subscription's quota, so it is safe to run unattended.
 public struct LoginRefresh: Sendable {
     /// What to tell the user when the login is still expired after the refresh, like "Run agy and log in again."
     public let failureMessage: String

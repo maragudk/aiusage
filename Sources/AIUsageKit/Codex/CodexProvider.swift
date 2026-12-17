@@ -7,7 +7,6 @@ import Foundation
 public struct CodexProvider: UsageProvider {
     static let endpoint = URL(string: "https://chatgpt.com/backend-api/wham/usage")!
     static let expiredMessage = "Codex login expired."
-    static let refreshFailedMessage = "Codex couldn't refresh its login. Run codex login in Terminal."
 
     public let id = "codex"
     public let name = "Codex"
@@ -63,17 +62,15 @@ public struct CodexProvider: UsageProvider {
         )
     }
 
-    /// Asks `codex app-server` to refresh the login, without the repair's fallback to `codex login`, which would
-    /// open a browser.
+    /// Asks `codex app-server` to refresh the login. Never runs `codex login`, which would open a browser, and doesn't
+    /// check the login afterwards.
     public var loginRefresh: LoginRefresh? {
         guard let codex = locateCodex() else {
             return nil
         }
-        // The refresh doesn't check the login afterwards: the caller fetches again.
-        let repair = CodexLoginRepair(codex: codex, version: version, isLoginValid: { true })
-        return LoginRefresh(failureMessage: Self.refreshFailedMessage) {
-            let didAnswer = await repair.refreshThroughAppServer()
-            Log.login.notice("codex app-server refresh answered=\(didAnswer, privacy: .public)")
+        let refresh = CodexTokenRefresh(codex: codex, version: version)
+        return LoginRefresh(failureMessage: "Codex couldn't refresh its login. Run codex login in Terminal.") {
+            _ = await refresh.run()
         }
     }
 
