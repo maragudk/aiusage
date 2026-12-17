@@ -150,7 +150,7 @@ The app reads credentials that belong to other tools, so it handles them careful
 
 ## Adding a provider
 
-Write one new type that conforms to `UsageProvider` in `Sources/AIUsageKit/Usage/UsageProvider.swift`, and add it to the provider list in `Sources/AIUsage/AIUsageApp.swift`. A provider has a name and returns a list of limits, each with a name, the percentage used, and an optional reset date and severity.
+Write one new type that conforms to `UsageProvider` in `Sources/AIUsageKit/Usage/UsageProvider.swift`, and add it to the provider lists in `Sources/AIUsage/AIUsageApp.swift` and `Sources/AIUsageCLI/AIUsageCommand.swift`. To let the `aiusage` command select it by name, add the name to `Sources/AIUsageCLI/Invocation.swift`. A provider has a name and returns a list of limits, each with a name, the percentage used, and an optional reset date and severity.
 
 The menu bar shows only the providers in `MenuBarUsage.providers`, in `Sources/AIUsageKit/Usage/MenuBarUsage.swift`. To add a number there, add the provider to that list and give its weekly limit the role `overallWeekly`.
 

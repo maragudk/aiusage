@@ -19,7 +19,7 @@ struct Report: Equatable {
     }
 
     enum Outcome: Equatable {
-        /// The provider's owning tool isn't installed or has no login file, so the app would hide it.
+        /// The provider isn't set up on this Mac: `UsageProvider.isAvailable` is false.
         case notSetUp
         case limits([UsageLimit])
         case failed(UsageError)
@@ -55,9 +55,10 @@ struct Report: Equatable {
                 lines.append("  no limits reported")
             case .limits(let limits):
                 for limit in limits {
-                    let name = limit.name.padding(toLength: nameWidth, withPad: " ", startingAt: 0)
+                    let namePadding = String(repeating: " ", count: nameWidth - limit.name.count)
                     let percent = UsageFormat.percent(limit.percentUsed)
-                    var line = "  \(name)  \(String(repeating: " ", count: percentWidth - percent.count))\(percent)"
+                    let percentPadding = String(repeating: " ", count: percentWidth - percent.count)
+                    var line = "  \(limit.name)\(namePadding)  \(percentPadding)\(percent)"
                     if let resetsAt = limit.resetsAt {
                         line += "  resets \(Self.resetTime(resetsAt, timeZone: timeZone)) (\(UsageFormat.relative(to: resetsAt, now: now)))"
                     }
@@ -78,8 +79,8 @@ struct Report: Equatable {
         return formatter.string(from: date)
     }
 
-    /// One line that says what went wrong and what to do about it. The app's messages promise to try again later,
-    /// which a one-shot command doesn't, so those say what to do instead.
+    /// One line that says what went wrong and what to do about it. Where `UsageError.message` promises to try again
+    /// later, which a one-shot command doesn't, this says what to do instead.
     static func message(for error: UsageError, now: Date) -> String {
         switch error {
         case .rateLimited(let retryAfter):
@@ -92,7 +93,7 @@ struct Report: Equatable {
         case .keychainTimedOut:
             return "Reading the Keychain took too long. Unlock the login keychain and try again."
         case .keychainReadFailed:
-            return error.message.replacing(/\.$/, with: "") + ". Unlock the login keychain and try again."
+            return error.message + " Unlock the login keychain and try again."
         case .notLoggedIn, .loginExpired, .unsupported, .keychainToolFailed, .http, .network, .invalidResponse:
             return error.message
         }

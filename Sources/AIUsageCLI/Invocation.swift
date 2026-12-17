@@ -8,14 +8,6 @@ enum Invocation: Equatable {
     /// An argument that isn't a provider name or a help flag.
     case badArgument(String)
 
-    /// The provider IDs each name stands for. `agy` is the name of the Antigravity CLI.
-    static let providerNames: [String: String] = [
-        "claude": "claude",
-        "codex": "codex",
-        "antigravity": "antigravity",
-        "agy": "antigravity",
-    ]
-
     static let usage = """
         Usage: aiusage [claude] [codex] [antigravity | agy]
 
@@ -35,7 +27,13 @@ enum Invocation: Equatable {
         }
         var named: [String] = []
         for argument in arguments {
-            guard let id = Self.providerNames[argument] else {
+            let id: String
+            switch argument {
+            case "claude", "codex", "antigravity":
+                id = argument
+            case "agy": // The name of the Antigravity CLI.
+                id = "antigravity"
+            default:
                 self = .badArgument(argument)
                 return
             }

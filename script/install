@@ -13,31 +13,27 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-mode="${1:-all}"
-case "$mode" in
-	all | --build | --cli) ;;
-	*)
-		echo "Usage: script/install [--build | --cli]" >&2
-		exit 2
-		;;
-esac
+if [[ $# -gt 1 || ( $# -eq 1 && "$1" != "--build" && "$1" != "--cli" ) ]]; then
+	echo "Usage: script/install [--build | --cli]" >&2
+	exit 2
+fi
+mode="${1:-}"
 
 version="${VERSION:-0.1.0}"
 bundle_id="dk.maragu.aiusage"
 app=".build/AIUsage.app"
 destination="/Applications/AIUsage.app"
 cli=".build/aiusage"
-cli_destination="${HOME}/.local/bin/aiusage"
 
 identity="$(security find-identity -v -p codesigning | awk '/"Apple Development/ { print $2; exit }')"
 
-# Signs the app bundle or binary at $1 with the identifier $2.
+# Signs the app bundle or binary at $1 with the identifier $2. $3, if given, is added to the ad-hoc notice.
 sign() {
 	if [[ -n "$identity" ]]; then
 		echo "Signing $1 with Apple Development identity ${identity}…"
 		codesign --force --options runtime --timestamp=none --identifier "$2" --sign "$identity" "$1"
 	else
-		echo "No Apple Development identity found. Signing $1 ad-hoc; the Keychain will ask again after each rebuild."
+		echo "No Apple Development identity found. Signing $1 ad-hoc.${3:+ $3}"
 		codesign --force --options runtime --identifier "$2" --sign - "$1"
 	fi
 	codesign --verify --strict "$1"
@@ -53,10 +49,14 @@ build_cli() {
 # Copies the command to ~/.local/bin. Copying to a new file and moving it into place replaces the old binary
 # instead of writing into it, which macOS would refuse to run because its cached code signature no longer matches.
 install_cli() {
-	echo "Installing to ${cli_destination}…"
-	mkdir -p "$(dirname "$cli_destination")"
-	cp "$cli" "${cli_destination}.new"
-	mv -f "${cli_destination}.new" "$cli_destination"
+	local destination="${HOME}/.local/bin/aiusage"
+	echo "Installing to ${destination}…"
+	mkdir -p "$(dirname "$destination")"
+	local staged
+	staged="$(mktemp "${destination}.XXXXXX")"
+	cp "$cli" "$staged"
+	chmod 755 "$staged"
+	mv -f "$staged" "$destination"
 }
 
 if [[ "$mode" == "--cli" ]]; then
@@ -115,7 +115,7 @@ cat > "$app/Contents/Info.plist" <<EOF
 EOF
 plutil -lint -s "$app/Contents/Info.plist"
 
-sign "$app" "$bundle_id"
+sign "$app" "$bundle_id" "The Keychain will ask again after each rebuild."
 
 if [[ "$mode" == "--build" ]]; then
 	echo "Built ${app} and ${cli}."
