@@ -76,50 +76,96 @@ struct AntigravityCredentialsTests {
     }
 
     @Test
-    func `reads the gemini item for the antigravity account`() async throws {
-        let runner = FakeRunner(results: [.exited(status: 0, output: keyringValue(json))])
-        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        let data = try await AntigravityCredentials.read(tokenFile: file, run: runner.run)
+    func `decodes the unified login that agy 1.6 stores in the Keychain`() throws {
+        let credentials = try AntigravityCredentials.parse(keyringValue(String(decoding: try Fixture.data("antigravity-login-unified"), as: UTF8.self)))
 
-        #expect(try AntigravityCredentials.parse(data).accessToken == "test-access-token")
-        #expect(runner.calls.map(\.arguments) == [["find-generic-password", "-s", "gemini", "-a", "antigravity", "-w"]])
+        #expect(credentials.accessToken == "fake-unified-access-token")
+        #expect(credentials.expiresAt == (try Fixture.date("2026-12-17T21:00:01.702461Z")))
+    }
+
+    /// A temporary directory with the token files that `present` names, holding `json`.
+    private func locations(present: [String] = []) throws -> [AntigravityCredentials.Location] {
+        let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let locations = AntigravityCredentials.locations(home: home)
+        for location in locations where present.contains(location.keychainAccount) {
+            try FileManager.default.createDirectory(at: location.tokenFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(json.replacingOccurrences(of: "test-access-token", with: "file-\(location.keychainAccount)").utf8).write(to: location.tokenFile)
+        }
+        return locations
+    }
+
+    private func arguments(_ account: String) -> [String] {
+        ["find-generic-password", "-s", "gemini", "-a", account, "-w"]
+    }
+
+    @Test
+    func `reads the unified item that agy 1.6 keeps first`() async throws {
+        let runner = FakeRunner(results: [.exited(status: 0, output: keyringValue(json))])
+        let login = try await AntigravityCredentials.read(locations: try locations(present: ["antigravity-unified", "antigravity"]), run: runner.run)
+
+        #expect(login.store == .keychain)
+        #expect(try AntigravityCredentials.parse(login.data).accessToken == "test-access-token")
+        #expect(runner.calls.map(\.arguments) == [arguments("antigravity-unified")])
         #expect(runner.calls.first?.executable.path == "/usr/bin/security")
         #expect(runner.calls.first?.timeout == .seconds(60))
     }
 
     @Test
-    func `falls back to the token file when the Keychain has no item`() async throws {
-        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        try Data(json.utf8).write(to: file)
-        let runner = FakeRunner(results: [.exited(status: 44, output: Data())])
-        let data = try await AntigravityCredentials.read(tokenFile: file, run: runner.run)
+    func `falls back to the older antigravity item`() async throws {
+        let runner = FakeRunner(results: [.exited(status: 44, output: Data()), .exited(status: 0, output: keyringValue(json))])
+        let login = try await AntigravityCredentials.read(locations: try locations(), run: runner.run)
 
-        #expect(try AntigravityCredentials.parse(data).accessToken == "test-access-token")
+        #expect(login.store == .keychain)
+        #expect(try AntigravityCredentials.parse(login.data).accessToken == "test-access-token")
+        #expect(runner.calls.map(\.arguments) == [arguments("antigravity-unified"), arguments("antigravity")])
     }
 
     @Test
-    func `no Keychain item and no token file means not logged in`() async {
-        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        let runner = FakeRunner(results: [.exited(status: 44, output: Data())])
+    func `the unified token file wins over the older Keychain item`() async throws {
+        let runner = FakeRunner(results: [.exited(status: 44, output: Data()), .exited(status: 0, output: keyringValue(json))])
+        let login = try await AntigravityCredentials.read(locations: try locations(present: ["antigravity-unified", "antigravity"]), run: runner.run)
+
+        #expect(login.store == .tokenFile)
+        #expect(try AntigravityCredentials.parse(login.data).accessToken == "file-antigravity-unified")
+        #expect(runner.calls.map(\.arguments) == [arguments("antigravity-unified")])
+    }
+
+    @Test
+    func `falls back to the older token file when the Keychain has no item`() async throws {
+        let runner = FakeRunner(results: [.exited(status: 44, output: Data()), .exited(status: 44, output: Data())])
+        let login = try await AntigravityCredentials.read(locations: try locations(present: ["antigravity"]), run: runner.run)
+
+        #expect(login.store == .tokenFile)
+        #expect(try AntigravityCredentials.parse(login.data).accessToken == "file-antigravity")
+        #expect(runner.calls.map(\.arguments) == [arguments("antigravity-unified"), arguments("antigravity")])
+    }
+
+    @Test
+    func `no Keychain item and no token file means not logged in`() async throws {
+        let runner = FakeRunner(results: [.exited(status: 44, output: Data()), .exited(status: 44, output: Data())])
+        let locations = try locations()
         await #expect(throws: UsageError.notLoggedIn(AntigravityCredentials.notLoggedInMessage)) {
-            try await AntigravityCredentials.read(tokenFile: file, run: runner.run)
+            try await AntigravityCredentials.read(locations: locations, run: runner.run)
         }
     }
 
     @Test
-    func `other Keychain errors don't fall back to the file`() async throws {
-        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        try Data(json.utf8).write(to: file)
-        let runner = FakeRunner(results: [.timedOut])
+    func `other Keychain errors don't fall back to another store`() async throws {
+        let runner = FakeRunner(results: [.timedOut, .exited(status: 0, output: keyringValue(json))])
+        let locations = try locations(present: ["antigravity-unified", "antigravity"])
         await #expect(throws: UsageError.keychainTimedOut) {
-            try await AntigravityCredentials.read(tokenFile: file, run: runner.run)
+            try await AntigravityCredentials.read(locations: locations, run: runner.run)
         }
+        #expect(runner.calls.count == 1)
     }
 
     @Test
-    func `the token file is in the agy data directory`() {
-        let home = URL(filePath: "/Users/someone")
-        #expect(AntigravityHome.tokenFile(home: home).path == "/Users/someone/.gemini/antigravity-cli/antigravity-oauth-token")
+    func `agy 1.6 keeps its login under the unified names, and older versions under the plain ones`() {
+        let locations = AntigravityCredentials.locations(home: URL(filePath: "/Users/someone"))
+        #expect(locations == [
+            .init(keychainAccount: "antigravity-unified", tokenFile: URL(filePath: "/Users/someone/.gemini/antigravity-cli/antigravity-oauth-token-unified")),
+            .init(keychainAccount: "antigravity", tokenFile: URL(filePath: "/Users/someone/.gemini/antigravity-cli/antigravity-oauth-token")),
+        ])
     }
 
     @Test

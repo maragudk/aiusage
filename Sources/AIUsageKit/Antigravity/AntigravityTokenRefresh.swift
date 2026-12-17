@@ -3,13 +3,13 @@ import Foundation
 /// Lets the Antigravity CLI renew its own expired login, without a browser.
 ///
 /// It runs `agy models`, which lists the available models. To do that, `agy` renews its access token with its
-/// own refresh token and saves the new token in the Keychain itself. Listing models doesn't start a model turn,
-/// so it doesn't spend quota.
+/// own refresh token and saves the new token where it keeps its login, the Keychain or its token file. Listing
+/// models doesn't start a model turn, so it doesn't spend quota.
 ///
 /// `agy` can open a browser sign-in when it can't renew the token. The command runs with failing `open` and
 /// `xdg-open` shims first on `PATH` and as `BROWSER`, so it can't, and with auto-update off and a timeout.
 ///
-/// Nothing here calls the Google token endpoint or writes the Keychain item.
+/// Nothing here calls the Google token endpoint or writes the Keychain item or token file.
 /// Process output is discarded and never logged, because it can contain account details.
 struct AntigravityTokenRefresh: Sendable {
     /// Runs a command with an environment and working directory, like `Command.run`.
@@ -22,6 +22,8 @@ struct AntigravityTokenRefresh: Sendable {
     ) async -> CommandResult
 
     let agy: URL
+    /// Whether the login was read from a token file rather than the Keychain. Asked when the refresh runs.
+    var refreshesTokenFile: @Sendable () -> Bool = { false }
     var timeout: Duration = .seconds(60)
     var runCommand: Runner = Command.run
 
@@ -53,14 +55,22 @@ struct AntigravityTokenRefresh: Sendable {
     }
 
     /// This process's environment with the shims and the CLI's directory first on `PATH`, since a GUI app doesn't
-    /// get the shell's `PATH`, and without `SSH_TTY`, which would make `agy` use its token file instead of the Keychain.
+    /// get the shell's `PATH`.
+    ///
+    /// `agy` before 1.6 keeps its login in the token file when `SSH_TTY` is set, and in the Keychain otherwise, so
+    /// `SSH_TTY` is set only when the login was read from the token file. agy 1.6 chooses its store itself, whatever
+    /// `SSH_TTY` says.
     private func environment(shims: URL) -> [String: String] {
         var environment = ProcessInfo.processInfo.environment
         let paths = [shims.path, agy.deletingLastPathComponent().path, "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
         environment["PATH"] = (paths + [environment["PATH"]].compactMap(\.self)).joined(separator: ":")
         environment["BROWSER"] = shims.appending(path: "open").path
         environment["AGY_CLI_DISABLE_AUTO_UPDATE"] = "true"
-        environment["SSH_TTY"] = nil
+        if refreshesTokenFile() {
+            environment["SSH_TTY"] = environment["SSH_TTY"] ?? "/dev/tty"
+        } else {
+            environment["SSH_TTY"] = nil
+        }
         return environment
     }
 

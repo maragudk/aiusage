@@ -17,7 +17,8 @@ struct AntigravityProviderTests {
         http: some HTTPClient,
         credentials: Data?,
         agy: URL? = URL(filePath: "/bin/echo"),
-        tokenFile: URL = URL(filePath: "/nonexistent/antigravity-oauth-token"),
+        store: AntigravityCredentials.Store = .keychain,
+        tokenFiles: [URL] = [URL(filePath: "/nonexistent/antigravity-oauth-token-unified"), URL(filePath: "/nonexistent/antigravity-oauth-token")],
         run: @escaping AntigravityTokenRefresh.Runner = { _, _, _, _, _ in .exited(status: 0, output: Data()) }
     ) -> AntigravityProvider {
         AntigravityProvider(
@@ -26,9 +27,9 @@ struct AntigravityProviderTests {
                 guard let credentials else {
                     throw .notLoggedIn(AntigravityCredentials.notLoggedInMessage)
                 }
-                return credentials
+                return .init(data: credentials, store: store)
             },
-            tokenFile: tokenFile,
+            tokenFiles: tokenFiles,
             locateAgy: { agy },
             now: { [now] in now },
             run: run
@@ -92,16 +93,18 @@ struct AntigravityProviderTests {
     }
 
     @Test
-    func `is available with the CLI or the token file, and repairs only with the CLI`() throws {
+    func `is available with the CLI or either token file, and repairs only with the CLI`() throws {
         let http = FakeHTTPClient()
         let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try Data("{}".utf8).write(to: file)
+        let missing = URL(filePath: "/nonexistent/antigravity-oauth-token")
 
         #expect(provider(http: http, credentials: nil).isAvailable)
-        #expect(provider(http: http, credentials: nil, agy: nil, tokenFile: file).isAvailable)
+        #expect(provider(http: http, credentials: nil, agy: nil, tokenFiles: [file, missing]).isAvailable)
+        #expect(provider(http: http, credentials: nil, agy: nil, tokenFiles: [missing, file]).isAvailable)
         #expect(!provider(http: http, credentials: nil, agy: nil).isAvailable)
         #expect(provider(http: http, credentials: nil).loginRepair?.title == "Refresh Antigravity login")
-        #expect(provider(http: http, credentials: nil, agy: nil, tokenFile: file).loginRepair == nil)
+        #expect(provider(http: http, credentials: nil, agy: nil, tokenFiles: [file]).loginRepair == nil)
     }
 
     @Test
@@ -151,6 +154,38 @@ struct AntigravityProviderTests {
         #expect(http.sentRequests.isEmpty)
     }
 
+    @Test(arguments: [false, true])
+    func `after reading the token file, agy refreshes with SSH_TTY set, so an older agy refreshes the file`(viaRepair: Bool) async throws {
+        let runner = FakeRunner(results: [.exited(status: 0, output: Data())])
+        let provider = provider(http: FakeHTTPClient(), credentials: credentials(expiresAt: now.addingTimeInterval(-60)), store: .tokenFile, run: runner.run)
+        await #expect(throws: UsageError.loginExpired(AntigravityProvider.expiredMessage)) {
+            try await provider.fetchLimits()
+        }
+
+        if viaRepair {
+            await try #require(provider.loginRepair).perform { _ in }
+        } else {
+            await try #require(provider.loginRefresh).perform()
+        }
+
+        let environment = try #require(runner.calls.first?.environment)
+        #expect(environment["SSH_TTY"] == ProcessInfo.processInfo.environment["SSH_TTY"] ?? "/dev/tty")
+    }
+
+    @Test
+    func `after reading the Keychain, agy refreshes without SSH_TTY, so an older agy refreshes the Keychain`() async throws {
+        let runner = FakeRunner(results: [.exited(status: 0, output: Data())])
+        let provider = provider(http: FakeHTTPClient(), credentials: credentials(expiresAt: now.addingTimeInterval(-60)), store: .keychain, run: runner.run)
+        await #expect(throws: UsageError.loginExpired(AntigravityProvider.expiredMessage)) {
+            try await provider.fetchLimits()
+        }
+
+        await try #require(provider.loginRefresh).perform()
+
+        let environment = try #require(runner.calls.first?.environment)
+        #expect(environment["SSH_TTY"] == nil)
+    }
+
     @Test
     func `there is no login refresh without agy`() {
         #expect(provider(http: FakeHTTPClient(), credentials: nil, agy: nil).loginRefresh == nil)
@@ -163,8 +198,8 @@ struct AntigravityProviderTests {
         let http = FakeHTTPClient(body: try Fixture.data("antigravity-quota"))
         let provider = AntigravityProvider(
             http: http,
-            readCredentials: { stored.withLock { $0 } },
-            tokenFile: URL(filePath: "/nonexistent"),
+            readCredentials: { .init(data: stored.withLock { $0 }, store: .keychain) },
+            tokenFiles: [URL(filePath: "/nonexistent")],
             locateAgy: { URL(filePath: "/bin/echo") },
             now: { [now] in now },
             run: { [now] executable, arguments, timeout, environment, directory in
@@ -230,8 +265,8 @@ struct AntigravityProviderTests {
         let stored = Mutex(credentials(expiresAt: now.addingTimeInterval(-60)))
         let provider = AntigravityProvider(
             http: FakeHTTPClient(body: try Fixture.data("antigravity-quota")),
-            readCredentials: { stored.withLock { $0 } },
-            tokenFile: URL(filePath: "/nonexistent"),
+            readCredentials: { .init(data: stored.withLock { $0 }, store: .keychain) },
+            tokenFiles: [URL(filePath: "/nonexistent")],
             locateAgy: { URL(filePath: "/bin/echo") },
             now: { [now] in now },
             run: { _, _, _, _, _ in .exited(status: 0, output: Data()) }
@@ -248,8 +283,8 @@ struct AntigravityProviderTests {
         let stored = Mutex(credentials(expiresAt: now.addingTimeInterval(-60)))
         let provider = AntigravityProvider(
             http: FakeHTTPClient(body: try Fixture.data("antigravity-quota")),
-            readCredentials: { stored.withLock { $0 } },
-            tokenFile: URL(filePath: "/nonexistent"),
+            readCredentials: { .init(data: stored.withLock { $0 }, store: .keychain) },
+            tokenFiles: [URL(filePath: "/nonexistent")],
             locateAgy: { URL(filePath: "/bin/echo") },
             now: { [now] in now },
             run: { [now] _, _, _, _, _ in

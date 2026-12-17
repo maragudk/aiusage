@@ -2,13 +2,15 @@ import Foundation
 
 /// The OAuth login that the Antigravity CLI (`agy`) stores. Read-only: never refreshed or written here.
 ///
-/// `agy` keeps it in the login Keychain as a generic password with service `gemini` and account `antigravity`.
+/// `agy` keeps it in the login Keychain as a generic password with service `gemini`, or in a token file instead.
+/// agy 1.6 uses the account `antigravity-unified` and the file `antigravity-oauth-token-unified`; older versions
+/// use `antigravity` and `antigravity-oauth-token`. See `locations(home:)`.
+///
 /// The value is `go-keyring-base64:` and then base64 of JSON in the shape of Go's `oauth2.Token`:
 /// `{"auth_method": …, "token": {"access_token", "token_type", "refresh_token", "expiry"}}`, where `expiry` is
-/// RFC 3339. When `SSH_TTY` is set, `agy` keeps the same JSON in a file instead.
+/// RFC 3339. agy 1.6 adds `unified` and `id_token_email`, which aren't read here. The token file holds the same JSON.
 struct AntigravityCredentials: Sendable, Equatable {
     static let keychainService = "gemini"
-    static let keychainAccount = "antigravity"
     static let notLoggedInMessage = "No Antigravity login found. Run agy and log in first."
     private static let keyringPrefix = "go-keyring-base64:"
     /// The hex encoding that older versions of the Go keyring library wrote.
@@ -50,26 +52,60 @@ struct AntigravityCredentials: Sendable, Equatable {
         return AntigravityCredentials(accessToken: accessToken, expiresAt: expiresAt)
     }
 
-    /// The stored login: the Keychain item, or the token file when there is no Keychain item.
+    /// Where one version of `agy` keeps its login: a Keychain account, and the file it uses instead of the Keychain.
+    struct Location: Sendable, Equatable {
+        let keychainAccount: String
+        let tokenFile: URL
+    }
+
+    /// Where a stored login was read from.
+    enum Store: Sendable, Equatable {
+        case keychain
+        case tokenFile
+    }
+
+    /// A stored login and where it was read from.
+    struct StoredLogin: Sendable, Equatable {
+        let data: Data
+        let store: Store
+    }
+
+    /// The places `agy` keeps its login, newest version first.
     ///
-    /// The Keychain is read through the `security` tool, like Claude's. See `KeychainPassword`.
+    /// An `agy` that has been updated can leave the older login behind, and the newer `agy` doesn't refresh it,
+    /// so the newer location wins.
+    static func locations(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [Location] {
+        let directory = home.appending(path: ".gemini/antigravity-cli", directoryHint: .isDirectory)
+        return [
+            Location(keychainAccount: "antigravity-unified", tokenFile: directory.appending(path: "antigravity-oauth-token-unified")),
+            Location(keychainAccount: "antigravity", tokenFile: directory.appending(path: "antigravity-oauth-token")),
+        ]
+    }
+
+    /// The stored login from the first location that has one: its Keychain item, or else its token file.
+    ///
+    /// The Keychain is read through the `security` tool, like Claude's. See `KeychainPassword`. A Keychain error
+    /// other than a missing item stops the search, so a denied or timed-out read never falls back to an older login.
     static func read(
-        tokenFile: URL = AntigravityHome.tokenFile(),
+        locations: [Location] = locations(),
         run: Command.Runner = Command.run
-    ) async throws(UsageError) -> Data {
-        do {
-            return try await KeychainPassword.read(
-                service: keychainService,
-                account: keychainAccount,
-                notFoundMessage: notLoggedInMessage,
-                run: run
-            )
-        } catch .notLoggedIn {
-            guard let data = try? Data(contentsOf: tokenFile) else {
-                throw .notLoggedIn(notLoggedInMessage)
+    ) async throws(UsageError) -> StoredLogin {
+        for location in locations {
+            do {
+                let data = try await KeychainPassword.read(
+                    service: keychainService,
+                    account: location.keychainAccount,
+                    notFoundMessage: notLoggedInMessage,
+                    run: run
+                )
+                return StoredLogin(data: data, store: .keychain)
+            } catch .notLoggedIn {
+                if let data = try? Data(contentsOf: location.tokenFile) {
+                    return StoredLogin(data: data, store: .tokenFile)
+                }
             }
-            return data
         }
+        throw .notLoggedIn(notLoggedInMessage)
     }
 
     private struct Stored: Decodable {

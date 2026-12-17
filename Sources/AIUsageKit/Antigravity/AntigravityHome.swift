@@ -1,12 +1,7 @@
 import Foundation
 
-/// Where the Antigravity CLI (`agy`) keeps its login and where it is installed.
+/// Where the Antigravity CLI (`agy`) is installed. Where it keeps its login is in `AntigravityCredentials`.
 enum AntigravityHome {
-    /// The file `agy` stores its login in instead of the Keychain, which it does when `SSH_TTY` is set.
-    static func tokenFile(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
-        home.appending(path: ".gemini/antigravity-cli/antigravity-oauth-token")
-    }
-
     /// Places to look for the CLI. A GUI app doesn't get the shell's `PATH`, so these are fixed.
     static func cliCandidates(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [URL] {
         [

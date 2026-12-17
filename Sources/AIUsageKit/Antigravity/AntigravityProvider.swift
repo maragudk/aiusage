@@ -29,30 +29,32 @@ public struct AntigravityProvider: UsageProvider {
     public let name = "Antigravity"
 
     private let http: any HTTPClient
-    private let readCredentials: @Sendable () async throws(UsageError) -> Data
-    private let tokenFile: URL
+    private let readCredentials: @Sendable () async throws(UsageError) -> AntigravityCredentials.StoredLogin
+    private let tokenFiles: [URL]
     private let locateAgy: @Sendable () -> URL?
     private let now: @Sendable () -> Date
     private let run: AntigravityTokenRefresh.Runner
     /// The expiry of the login that `agy` last failed to refresh, so the panel can say to log in again.
     private let failedRefresh = FailedRefresh()
+    /// Where the last login was read from, so that `agy` refreshes the same store.
+    private let lastStore = LastStore()
 
     public init(http: any HTTPClient = URLSessionHTTPClient.shared) {
         // At most one Keychain read in flight, so overlapping fetches can't stack two Keychain prompts.
-        let reads = SingleFlight<Result<Data, UsageError>>()
-        let tokenFile = AntigravityHome.tokenFile()
+        let reads = SingleFlight<Result<AntigravityCredentials.StoredLogin, UsageError>>()
+        let locations = AntigravityCredentials.locations()
         self.init(
             http: http,
             readCredentials: { () async throws(UsageError) in
                 try await reads.run {
                     do throws(UsageError) {
-                        return .success(try await AntigravityCredentials.read(tokenFile: tokenFile))
+                        return .success(try await AntigravityCredentials.read(locations: locations))
                     } catch {
                         return .failure(error)
                     }
                 }.get()
             },
-            tokenFile: tokenFile,
+            tokenFiles: locations.map(\.tokenFile),
             locateAgy: { AntigravityHome.locateCLI() },
             now: { Date() }
         )
@@ -60,24 +62,24 @@ public struct AntigravityProvider: UsageProvider {
 
     init(
         http: any HTTPClient,
-        readCredentials: @escaping @Sendable () async throws(UsageError) -> Data,
-        tokenFile: URL,
+        readCredentials: @escaping @Sendable () async throws(UsageError) -> AntigravityCredentials.StoredLogin,
+        tokenFiles: [URL],
         locateAgy: @escaping @Sendable () -> URL?,
         now: @escaping @Sendable () -> Date,
         run: @escaping AntigravityTokenRefresh.Runner = Command.run
     ) {
         self.http = http
         self.readCredentials = readCredentials
-        self.tokenFile = tokenFile
+        self.tokenFiles = tokenFiles
         self.locateAgy = locateAgy
         self.now = now
         self.run = run
     }
 
-    /// Whether `agy` is installed or its token file exists. The Keychain isn't checked here, because this runs
-    /// on every refresh and a Keychain read can wait on a prompt.
+    /// Whether `agy` is installed or one of its token files exists. The Keychain isn't checked here, because this
+    /// runs on every refresh and a Keychain read can wait on a prompt.
     public var isAvailable: Bool {
-        locateAgy() != nil || FileManager.default.fileExists(atPath: tokenFile.path)
+        locateAgy() != nil || tokenFiles.contains { FileManager.default.fileExists(atPath: $0.path) }
     }
 
     public var loginRepair: LoginRepair? {
@@ -85,7 +87,7 @@ public struct AntigravityProvider: UsageProvider {
             return nil
         }
         let repair = AntigravityLoginRepair(
-            refresh: AntigravityTokenRefresh(agy: agy, runCommand: run),
+            refresh: refresh(agy: agy),
             checkLogin: { [self] in await checkLoginAfterRefresh(agyResult: $0) }
         )
         return LoginRepair(
@@ -100,14 +102,18 @@ public struct AntigravityProvider: UsageProvider {
         guard let agy = locateAgy() else {
             return nil
         }
-        let refresh = AntigravityTokenRefresh(agy: agy, runCommand: run)
+        let refresh = refresh(agy: agy)
         return LoginRefresh(failureMessage: Self.refreshFailedMessage) {
             _ = await refresh.run()
         }
     }
 
+    private func refresh(agy: URL) -> AntigravityTokenRefresh {
+        AntigravityTokenRefresh(agy: agy, refreshesTokenFile: { [lastStore] in lastStore.get() == .tokenFile }, runCommand: run)
+    }
+
     public func fetchLimits() async throws(UsageError) -> [UsageLimit] {
-        let credentials = try AntigravityCredentials.parse(await readCredentials())
+        let credentials = try AntigravityCredentials.parse(await read())
         do {
             return try await fetchLimits(with: credentials)
         } catch .loginExpired where failedRefresh.matches(credentials) {
@@ -149,7 +155,7 @@ public struct AntigravityProvider: UsageProvider {
     func checkLoginAfterRefresh(agyResult: CommandResult) async -> Bool {
         let credentials: AntigravityCredentials
         do {
-            credentials = try AntigravityCredentials.parse(await readCredentials())
+            credentials = try AntigravityCredentials.parse(await read())
         } catch {
             return !Self.isLoginRejection(error)
         }
@@ -163,6 +169,13 @@ public struct AntigravityProvider: UsageProvider {
         }
         failedRefresh.clear()
         return true
+    }
+
+    /// The stored login, remembering where it was read from.
+    private func read() async throws(UsageError) -> Data {
+        let login = try await readCredentials()
+        lastStore.set(login.store)
+        return login.data
     }
 
     private static func isLoginRejection(_ error: UsageError) -> Bool {
@@ -206,5 +219,18 @@ private final class FailedRefresh: Sendable {
 
     func matches(_ credentials: AntigravityCredentials) -> Bool {
         login.withLock { $0 == Login(expiresAt: credentials.expiresAt) }
+    }
+}
+
+/// Where the last login was read from. Before the first read, that's the Keychain, where `agy` normally keeps it.
+private final class LastStore: Sendable {
+    private let store = Mutex(AntigravityCredentials.Store.keychain)
+
+    func set(_ newValue: AntigravityCredentials.Store) {
+        store.withLock { $0 = newValue }
+    }
+
+    func get() -> AntigravityCredentials.Store {
+        store.withLock { $0 }
     }
 }
