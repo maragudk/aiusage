@@ -47,6 +47,9 @@ public struct ClaudeProvider: UsageProvider {
 
     public var loginRepair: LoginRepair? { nil }
 
+    /// Only Claude Code can refresh its token, so `expiredMessage` says to open it.
+    public var loginRefresh: LoginRefresh? { nil }
+
     public func fetchLimits() async throws(UsageError) -> [UsageLimit] {
         let token = try ClaudeCredentials.accessToken(from: await readCredentials(), now: now())
         var request = URLRequest(url: Self.endpoint)

@@ -68,6 +68,28 @@ struct CodexLoginRepairTests {
     }
 
     @Test
+    func `the login refresh asks only the app server, and never runs codex login`() async throws {
+        let authFile = directory.appending(path: "auth.json")
+        try Data("{}".utf8).write(to: authFile)
+        // The usage endpoint keeps rejecting the login, which would make the repair run codex login.
+        let provider = CodexProvider(http: FakeHTTPClient(status: 401), authFile: authFile, userAgent: "aiusage/test", locateCodex: { [codex] in codex }, now: { Date() })
+        let refresh = try #require(provider.loginRefresh)
+        #expect(refresh.failureMessage == CodexProvider.refreshFailedMessage)
+        await refresh.perform()
+
+        let lines = try readTranscript()
+        #expect(lines.first == "args: app-server")
+        #expect(lines.contains { $0.contains(#""method":"account/read""#) && $0.contains(#""refreshToken":true"#) })
+        #expect(lines.filter { $0.hasPrefix("args: ") } == ["args: app-server"])
+    }
+
+    @Test
+    func `there is no login refresh without the codex CLI`() {
+        let provider = CodexProvider(http: FakeHTTPClient(), authFile: directory.appending(path: "auth.json"), userAgent: "aiusage/test", locateCodex: { nil }, now: { Date() })
+        #expect(provider.loginRefresh == nil)
+    }
+
+    @Test
     func `survives an app server that exits at once`() async throws {
         let quitter = directory.appending(path: "quitter")
         try Data("#!/bin/sh\nexit 1\n".utf8).write(to: quitter)

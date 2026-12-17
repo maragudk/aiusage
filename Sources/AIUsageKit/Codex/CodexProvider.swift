@@ -7,6 +7,7 @@ import Foundation
 public struct CodexProvider: UsageProvider {
     static let endpoint = URL(string: "https://chatgpt.com/backend-api/wham/usage")!
     static let expiredMessage = "Codex login expired."
+    static let refreshFailedMessage = "Codex couldn't refresh its login. Run codex login in Terminal."
 
     public let id = "codex"
     public let name = "Codex"
@@ -60,6 +61,20 @@ public struct CodexProvider: UsageProvider {
             help: "Lets Codex refresh its own login. If that isn't enough, Codex opens its sign-in page in your browser.",
             perform: repair.run
         )
+    }
+
+    /// Asks `codex app-server` to refresh the login, without the repair's fallback to `codex login`, which would
+    /// open a browser.
+    public var loginRefresh: LoginRefresh? {
+        guard let codex = locateCodex() else {
+            return nil
+        }
+        // The refresh doesn't check the login afterwards: the caller fetches again.
+        let repair = CodexLoginRepair(codex: codex, version: version, isLoginValid: { true })
+        return LoginRefresh(failureMessage: Self.refreshFailedMessage) {
+            let didAnswer = await repair.refreshThroughAppServer()
+            Log.login.notice("codex app-server refresh answered=\(didAnswer, privacy: .public)")
+        }
     }
 
     public func fetchLimits() async throws(UsageError) -> [UsageLimit] {

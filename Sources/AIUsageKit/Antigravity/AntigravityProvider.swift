@@ -92,6 +92,18 @@ public struct AntigravityProvider: UsageProvider {
         )
     }
 
+    /// Runs `agy models`, as the repair does, but doesn't check the login afterwards: the caller fetches again.
+    public var loginRefresh: LoginRefresh? {
+        guard let agy = locateAgy() else {
+            return nil
+        }
+        let repair = AntigravityLoginRepair(agy: agy, checkLogin: { _ in true }, runCommand: run)
+        return LoginRefresh(failureMessage: Self.refreshFailedMessage) {
+            let result = await repair.refresh()
+            Log.login.notice("agy models result=\(AntigravityLoginRepair.describe(result), privacy: .public)")
+        }
+    }
+
     public func fetchLimits() async throws(UsageError) -> [UsageLimit] {
         let credentials = try AntigravityCredentials.parse(await readCredentials())
         do {

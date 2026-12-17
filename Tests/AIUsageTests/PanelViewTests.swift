@@ -10,6 +10,7 @@ private struct FixedProvider: UsageProvider {
     var id = "claude"
     var name = "Claude"
     let loginRepair: LoginRepair? = nil
+    let loginRefresh: LoginRefresh? = nil
     let isAvailable = true
     let limits: [UsageLimit]
 

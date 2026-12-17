@@ -33,7 +33,9 @@ struct CodexLoginRepair: Sendable {
     }
 
     /// Asks a short-lived `codex app-server` to refresh the token. Returns whether it answered the request.
-    private func refreshThroughAppServer() async -> Bool {
+    ///
+    /// This is step 1 alone, without the browser fallback, so the command-line tool can run it on its own.
+    func refreshThroughAppServer() async -> Bool {
         let process = Process()
         process.executableURL = codex
         process.arguments = ["app-server"]

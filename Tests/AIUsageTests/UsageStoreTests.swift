@@ -10,6 +10,7 @@ private final class ScriptedProvider: UsageProvider {
     let id: String
     let name: String
     let loginRepair: LoginRepair? = nil
+    let loginRefresh: LoginRefresh? = nil
     private let results: Mutex<[Result<[UsageLimit], UsageError>]>
     private let count = Mutex(0)
     private let available = Mutex(true)

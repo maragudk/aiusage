@@ -127,6 +127,61 @@ struct AntigravityProviderTests {
     }
 
     @Test
+    func `the login refresh runs only agy models, like the repair, without checking the login itself`() async throws {
+        let runner = FakeRunner(results: [.exited(status: 0, output: Data())])
+        let http = FakeHTTPClient(status: 401)
+        let agy = URL(filePath: "/Users/someone/.local/bin/agy")
+        let refresh = try #require(provider(http: http, credentials: credentials(expiresAt: nil), agy: agy, run: runner.run).loginRefresh)
+        #expect(refresh.failureMessage == AntigravityProvider.refreshFailedMessage)
+        await refresh.perform()
+
+        let call = try #require(runner.calls.first)
+        #expect(runner.calls.count == 1)
+        #expect(call.executable == agy)
+        #expect(call.arguments == ["models"])
+        #expect(call.timeout == .seconds(60))
+        let environment = try #require(call.environment)
+        #expect(environment["AGY_CLI_DISABLE_AUTO_UPDATE"] == "true")
+        #expect(environment["SSH_TTY"] == nil)
+        let directory = try #require(call.currentDirectory)
+        #expect(environment["BROWSER"] == directory.appending(path: "open").path)
+        #expect(environment["PATH"]?.hasPrefix("\(directory.path):/Users/someone/.local/bin:") == true)
+        #expect(!FileManager.default.fileExists(atPath: directory.path))
+        // The caller retries the fetch, so the refresh itself sends no request.
+        #expect(http.sentRequests.isEmpty)
+    }
+
+    @Test
+    func `there is no login refresh without agy`() throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try Data().write(to: file)
+        #expect(provider(http: FakeHTTPClient(), credentials: nil, agy: nil, tokenFile: file).loginRefresh == nil)
+    }
+
+    @Test
+    func `an expired login is refreshed with agy and fetched again`() async throws {
+        let stored = Mutex(credentials(expiresAt: now.addingTimeInterval(-60)))
+        let runner = FakeRunner(results: [.exited(status: 0, output: Data())])
+        let http = FakeHTTPClient(body: try Fixture.data("antigravity-quota"))
+        let provider = AntigravityProvider(
+            http: http,
+            readCredentials: { stored.withLock { $0 } },
+            tokenFile: URL(filePath: "/nonexistent"),
+            locateAgy: { URL(filePath: "/bin/echo") },
+            now: { [now] in now },
+            run: { [now] executable, arguments, timeout, environment, directory in
+                // agy refreshes its token and writes it to the Keychain.
+                stored.withLock { $0 = credentials(expiresAt: now.addingTimeInterval(3_600)) }
+                return await runner.run(executable, arguments: arguments, timeout: timeout, environment: environment, currentDirectory: directory)
+            }
+        )
+
+        #expect(try await provider.fetchLimitsRefreshingLogin().count == 2)
+        #expect(runner.calls.count == 1)
+        #expect(http.sentRequests.count == 1)
+    }
+
+    @Test
     func `the browser shims fail, so agy can't start a sign-in`() async throws {
         let result = Mutex<CommandResult?>(nil)
         let repair = try #require(provider(http: FakeHTTPClient(), credentials: credentials(expiresAt: nil), run: { _, _, timeout, environment, directory in

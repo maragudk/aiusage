@@ -38,7 +38,9 @@ struct AntigravityLoginRepair: Sendable {
     }
 
     /// Runs `agy models` in a private directory that holds the browser shims, then removes the directory.
-    private func refresh() async -> CommandResult {
+    ///
+    /// This is the refresh without the login check, so the command-line tool can run it on its own.
+    func refresh() async -> CommandResult {
         let directory = FileManager.default.temporaryDirectory.appending(path: "aiusage-agy-\(UUID().uuidString)", directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: directory) }
         do {
@@ -68,7 +70,7 @@ struct AntigravityLoginRepair: Sendable {
         return environment
     }
 
-    private static func describe(_ result: CommandResult) -> String {
+    static func describe(_ result: CommandResult) -> String {
         switch result {
         case .exited(let status, _): "exited-\(status)"
         case .timedOut: "timedOut"
