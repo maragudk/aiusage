@@ -7,15 +7,19 @@ import Synchronization
 /// renews it, while it runs. The app doesn't renew it, because that would need Antigravity's OAuth client
 /// secret. When the token has expired, `loginRepair` lets `agy` renew it.
 public struct AntigravityProvider: UsageProvider {
-    /// The host `agy` itself uses. The production host `cloudcode-pa.googleapis.com` answers too, but with
-    /// untouched counters: every bucket full, resetting one window from now. So the app doesn't fall back to it.
+    /// The endpoint for the login of `agy` before 1.6, which those versions use. The production host
+    /// `cloudcode-pa.googleapis.com` answers too, but with untouched counters: every bucket full, resetting one
+    /// window from now. So the app doesn't fall back to it.
     static let endpoint = URL(string: "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary")!
+    /// The endpoint for agy 1.6's unified login, which `agy usage` uses. For that login, `endpoint` answers with one
+    /// bucket per model, each without a window or a reset time.
+    static let unifiedEndpoint = URL(string: "https://aicode.googleapis.com/v1alpha/remote:getUserQuotaSummary")!
     static let expiredMessage = "Antigravity login expired."
     static let refreshFailedMessage = "Antigravity couldn't refresh its login. Run agy in Terminal and log in again."
     static let noSubscriptionMessage = "Google reports no Antigravity subscription for this account."
 
-    /// The client identity of Antigravity's hub. With another User-Agent, the endpoint answers 403
-    /// `SUBSCRIPTION_REQUIRED`, even for a paid plan.
+    /// The client identity of Antigravity's hub. With another User-Agent, `endpoint` answers 403
+    /// `SUBSCRIPTION_REQUIRED`, even for a paid plan, and `unifiedEndpoint` answers 403 `PERMISSION_DENIED`.
     static let userAgent: String = {
         #if arch(arm64)
         let arch = "arm64"
@@ -113,23 +117,28 @@ public struct AntigravityProvider: UsageProvider {
     }
 
     public func fetchLimits() async throws(UsageError) -> [UsageLimit] {
-        let credentials = try AntigravityCredentials.parse(await read())
+        let (credentials, isUnified) = try await read()
         do {
-            return try await fetchLimits(with: credentials)
+            return try await fetchLimits(with: credentials, isUnified: isUnified)
         } catch .loginExpired where failedRefresh.matches(credentials) {
             throw .loginExpired(Self.refreshFailedMessage)
         }
     }
 
-    private func fetchLimits(with credentials: AntigravityCredentials) async throws(UsageError) -> [UsageLimit] {
+    private func fetchLimits(with credentials: AntigravityCredentials, isUnified: Bool) async throws(UsageError) -> [UsageLimit] {
         if credentials.isExpired(at: now()) {
             throw .loginExpired(Self.expiredMessage)
         }
-        var request = URLRequest(url: Self.endpoint)
-        request.httpMethod = "POST"
-        request.httpBody = Data("{}".utf8)
+        var request: URLRequest
+        if isUnified {
+            request = URLRequest(url: Self.unifiedEndpoint)
+        } else {
+            request = URLRequest(url: Self.endpoint)
+            request.httpMethod = "POST"
+            request.httpBody = Data("{}".utf8)
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
         request.setValue("Bearer \(credentials.accessToken)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
         let data = try await http.fetch(request, provider: id, expiredMessage: Self.expiredMessage, providerError: Self.error(status:body:))
@@ -154,13 +163,14 @@ public struct AntigravityProvider: UsageProvider {
     /// does an `agy` run that timed out or didn't start, so then the panel keeps the usual expiry message.
     func checkLoginAfterRefresh(agyResult: CommandResult) async -> Bool {
         let credentials: AntigravityCredentials
+        let isUnified: Bool
         do {
-            credentials = try AntigravityCredentials.parse(await read())
+            (credentials, isUnified) = try await read()
         } catch {
             return !Self.isLoginRejection(error)
         }
         do {
-            _ = try await fetchLimits(with: credentials)
+            _ = try await fetchLimits(with: credentials, isUnified: isUnified)
         } catch {
             if case .loginExpired = error, case .exited = agyResult {
                 failedRefresh.record(credentials)
@@ -171,11 +181,11 @@ public struct AntigravityProvider: UsageProvider {
         return true
     }
 
-    /// The stored login, remembering where it was read from.
-    private func read() async throws(UsageError) -> Data {
+    /// The stored login and whether it is the unified one, remembering where it was read from.
+    private func read() async throws(UsageError) -> (credentials: AntigravityCredentials, isUnified: Bool) {
         let login = try await readCredentials()
         lastStore.set(login.store)
-        return login.data
+        return (try AntigravityCredentials.parse(login.data), login.isUnified)
     }
 
     private static func isLoginRejection(_ error: UsageError) -> Bool {

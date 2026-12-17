@@ -109,6 +109,7 @@ final class AntigravityCredentialsTests {
         let login = try await AntigravityCredentials.read(locations: try locations(present: ["antigravity-unified", "antigravity"]), run: runner.run)
 
         #expect(login.store == .keychain)
+        #expect(login.isUnified)
         #expect(try AntigravityCredentials.parse(login.data).accessToken == "test-access-token")
         #expect(runner.calls.map(\.arguments) == [arguments("antigravity-unified")])
         #expect(runner.calls.first?.executable.path == "/usr/bin/security")
@@ -121,6 +122,7 @@ final class AntigravityCredentialsTests {
         let login = try await AntigravityCredentials.read(locations: try locations(), run: runner.run)
 
         #expect(login.store == .keychain)
+        #expect(!login.isUnified)
         #expect(try AntigravityCredentials.parse(login.data).accessToken == "test-access-token")
         #expect(runner.calls.map(\.arguments) == [arguments("antigravity-unified"), arguments("antigravity")])
     }
@@ -131,6 +133,7 @@ final class AntigravityCredentialsTests {
         let login = try await AntigravityCredentials.read(locations: try locations(present: ["antigravity-unified", "antigravity"]), run: runner.run)
 
         #expect(login.store == .tokenFile)
+        #expect(login.isUnified)
         #expect(try AntigravityCredentials.parse(login.data).accessToken == "file-antigravity-unified")
         #expect(runner.calls.map(\.arguments) == [arguments("antigravity-unified")])
     }
@@ -141,6 +144,7 @@ final class AntigravityCredentialsTests {
         let login = try await AntigravityCredentials.read(locations: try locations(present: ["antigravity"]), run: runner.run)
 
         #expect(login.store == .tokenFile)
+        #expect(!login.isUnified)
         #expect(try AntigravityCredentials.parse(login.data).accessToken == "file-antigravity")
         #expect(runner.calls.map(\.arguments) == [arguments("antigravity-unified"), arguments("antigravity")])
     }
@@ -168,8 +172,8 @@ final class AntigravityCredentialsTests {
     func `agy 1.6 keeps its login under the unified names, and older versions under the plain ones`() {
         let locations = AntigravityCredentials.locations(home: URL(filePath: "/Users/someone"))
         #expect(locations == [
-            .init(keychainAccount: "antigravity-unified", tokenFile: URL(filePath: "/Users/someone/.gemini/antigravity-cli/antigravity-oauth-token-unified")),
-            .init(keychainAccount: "antigravity", tokenFile: URL(filePath: "/Users/someone/.gemini/antigravity-cli/antigravity-oauth-token")),
+            .init(keychainAccount: "antigravity-unified", tokenFile: URL(filePath: "/Users/someone/.gemini/antigravity-cli/antigravity-oauth-token-unified"), isUnified: true),
+            .init(keychainAccount: "antigravity", tokenFile: URL(filePath: "/Users/someone/.gemini/antigravity-cli/antigravity-oauth-token"), isUnified: false),
         ])
     }
 

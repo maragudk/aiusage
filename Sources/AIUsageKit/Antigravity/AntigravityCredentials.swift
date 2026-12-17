@@ -56,6 +56,8 @@ struct AntigravityCredentials: Sendable, Equatable {
     struct Location: Sendable, Equatable {
         let keychainAccount: String
         let tokenFile: URL
+        /// Whether this is where agy 1.6 and later keep their unified login.
+        let isUnified: Bool
     }
 
     /// Where a stored login was read from.
@@ -68,6 +70,8 @@ struct AntigravityCredentials: Sendable, Equatable {
     struct StoredLogin: Sendable, Equatable {
         let data: Data
         let store: Store
+        /// Whether it is agy 1.6's unified login, which has its own quota endpoint.
+        let isUnified: Bool
     }
 
     /// The places `agy` keeps its login, newest version first.
@@ -77,8 +81,8 @@ struct AntigravityCredentials: Sendable, Equatable {
     static func locations(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [Location] {
         let directory = home.appending(path: ".gemini/antigravity-cli", directoryHint: .isDirectory)
         return [
-            Location(keychainAccount: "antigravity-unified", tokenFile: directory.appending(path: "antigravity-oauth-token-unified")),
-            Location(keychainAccount: "antigravity", tokenFile: directory.appending(path: "antigravity-oauth-token")),
+            Location(keychainAccount: "antigravity-unified", tokenFile: directory.appending(path: "antigravity-oauth-token-unified"), isUnified: true),
+            Location(keychainAccount: "antigravity", tokenFile: directory.appending(path: "antigravity-oauth-token"), isUnified: false),
         ]
     }
 
@@ -98,10 +102,10 @@ struct AntigravityCredentials: Sendable, Equatable {
                     notFoundMessage: notLoggedInMessage,
                     run: run
                 )
-                return StoredLogin(data: data, store: .keychain)
+                return StoredLogin(data: data, store: .keychain, isUnified: location.isUnified)
             } catch .notLoggedIn {
                 if let data = try? Data(contentsOf: location.tokenFile) {
-                    return StoredLogin(data: data, store: .tokenFile)
+                    return StoredLogin(data: data, store: .tokenFile, isUnified: location.isUnified)
                 }
             }
         }

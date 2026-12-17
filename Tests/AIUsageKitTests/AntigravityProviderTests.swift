@@ -18,6 +18,7 @@ struct AntigravityProviderTests {
         credentials: Data?,
         agy: URL? = URL(filePath: "/bin/echo"),
         store: AntigravityCredentials.Store = .keychain,
+        isUnified: Bool = false,
         tokenFiles: [URL] = [URL(filePath: "/nonexistent/antigravity-oauth-token-unified"), URL(filePath: "/nonexistent/antigravity-oauth-token")],
         run: @escaping AntigravityTokenRefresh.Runner = { _, _, _, _, _ in .exited(status: 0, output: Data()) }
     ) -> AntigravityProvider {
@@ -27,7 +28,7 @@ struct AntigravityProviderTests {
                 guard let credentials else {
                     throw .notLoggedIn(AntigravityCredentials.notLoggedInMessage)
                 }
-                return .init(data: credentials, store: store)
+                return .init(data: credentials, store: store, isUnified: isUnified)
             },
             tokenFiles: tokenFiles,
             locateAgy: { agy },
@@ -52,6 +53,22 @@ struct AntigravityProviderTests {
         #expect(request.value(forHTTPHeaderField: "Accept") == "application/json")
         #expect(request.value(forHTTPHeaderField: "User-Agent")?.hasPrefix("antigravity/hub/") == true)
         #expect(request.value(forHTTPHeaderField: "User-Agent")?.contains("os_type=darwin") == true)
+    }
+
+    @Test
+    func `a unified login gets the quota summary from the aicode endpoint, as agy 1.6 does`() async throws {
+        let http = FakeHTTPClient(body: try Fixture.data("antigravity-quota-summary"))
+        let limits = try await provider(http: http, credentials: credentials(expiresAt: now.addingTimeInterval(600)), isUnified: true).fetchLimits()
+
+        #expect(limits.map(\.name) == ["Gemini · 5-hour", "Gemini · Weekly"])
+        let request = try #require(http.sentRequests.first)
+        #expect(http.sentRequests.count == 1)
+        #expect(request.httpMethod == "GET")
+        #expect(request.url?.absoluteString == "https://aicode.googleapis.com/v1alpha/remote:getUserQuotaSummary")
+        #expect(request.httpBody == nil)
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer test-access-token")
+        #expect(request.value(forHTTPHeaderField: "Accept") == "application/json")
+        #expect(request.value(forHTTPHeaderField: "User-Agent")?.hasPrefix("antigravity/hub/") == true)
     }
 
     @Test
@@ -198,7 +215,7 @@ struct AntigravityProviderTests {
         let http = FakeHTTPClient(body: try Fixture.data("antigravity-quota"))
         let provider = AntigravityProvider(
             http: http,
-            readCredentials: { .init(data: stored.withLock { $0 }, store: .keychain) },
+            readCredentials: { .init(data: stored.withLock { $0 }, store: .keychain, isUnified: false) },
             tokenFiles: [URL(filePath: "/nonexistent")],
             locateAgy: { URL(filePath: "/bin/echo") },
             now: { [now] in now },
@@ -265,7 +282,7 @@ struct AntigravityProviderTests {
         let stored = Mutex(credentials(expiresAt: now.addingTimeInterval(-60)))
         let provider = AntigravityProvider(
             http: FakeHTTPClient(body: try Fixture.data("antigravity-quota")),
-            readCredentials: { .init(data: stored.withLock { $0 }, store: .keychain) },
+            readCredentials: { .init(data: stored.withLock { $0 }, store: .keychain, isUnified: false) },
             tokenFiles: [URL(filePath: "/nonexistent")],
             locateAgy: { URL(filePath: "/bin/echo") },
             now: { [now] in now },
@@ -283,7 +300,7 @@ struct AntigravityProviderTests {
         let stored = Mutex(credentials(expiresAt: now.addingTimeInterval(-60)))
         let provider = AntigravityProvider(
             http: FakeHTTPClient(body: try Fixture.data("antigravity-quota")),
-            readCredentials: { .init(data: stored.withLock { $0 }, store: .keychain) },
+            readCredentials: { .init(data: stored.withLock { $0 }, store: .keychain, isUnified: false) },
             tokenFiles: [URL(filePath: "/nonexistent")],
             locateAgy: { URL(filePath: "/bin/echo") },
             now: { [now] in now },

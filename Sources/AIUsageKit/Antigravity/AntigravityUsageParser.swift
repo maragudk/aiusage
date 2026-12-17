@@ -3,8 +3,13 @@ import Foundation
 /// Parses the response of `POST https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary`.
 ///
 /// A live response is `{"groups": [{"displayName": "Gemini Models", "buckets": [{"bucketId": "gemini-5h",
-/// "window": "5h", "remainingFraction": 0.93, "resetTime": "…"}, …]}, …]}`. Community tools also report the
-/// groups wrapped in `{"response": {…}}`, and the fraction nested in `"remaining": {"remainingFraction": …}`.
+/// "window": "5h", "remainingFraction": 0.93, "resetTime": "…"}, …]}, …]}`. The response of
+/// `GET https://aicode.googleapis.com/v1alpha/remote:getUserQuotaSummary` has the same groups wrapped in
+/// `{"summary": {"response": {…}}}`. Community tools also report the groups wrapped in `{"response": {…}}`, and
+/// the fraction nested in `"remaining": {"remainingFraction": …}`.
+///
+/// An answer in which no bucket has a window or a reset time has no limits to show. The old endpoint gives
+/// agy 1.6's unified login such an answer: one bucket per model, each with only a remaining fraction.
 /// The endpoint is undocumented, so every field is optional and odd values are skipped rather than fatal.
 ///
 /// Buckets of third-party models, such as Claude and GPT through Google, are left out: the panel shows Google's own
@@ -13,6 +18,7 @@ enum AntigravityUsageParser {
     static let thirdPartyBucketPrefix = "3p-"
     /// The bucket of Gemini's weekly limit, which the menu bar shows.
     static let geminiWeeklyBucketID = "gemini-weekly"
+    static let noLimitsMessage = "Antigravity returned no usage limits."
 
     static func parse(_ data: Data) throws(UsageError) -> [UsageLimit] {
         let response: Response
@@ -22,8 +28,8 @@ enum AntigravityUsageParser {
             throw .invalidResponse
         }
 
-        let groups = (response.response?.groups ?? response.groups ?? []).compactMap(\.value)
-        let limits = groups.enumerated().flatMap { groupIndex, group in
+        let groups = (response.summary?.response?.groups ?? response.response?.groups ?? response.groups ?? []).compactMap(\.value)
+        let rows = groups.enumerated().flatMap { groupIndex, group in
             let groupName = group.displayName.map(Self.groupName)
             return (group.buckets ?? []).compactMap(\.value).enumerated()
                 .filter { $0.element.bucketID?.hasPrefix(Self.thirdPartyBucketPrefix) != true }
@@ -32,12 +38,15 @@ enum AntigravityUsageParser {
                 }
                 .enumerated()
                 .sorted { ($0.element.seconds ?? .max, $0.offset) < ($1.element.seconds ?? .max, $1.offset) }
-                .map(\.element.limit)
+                .map(\.element)
         }
-        guard !limits.isEmpty else {
+        guard !rows.isEmpty else {
             throw .invalidResponse
         }
-        return limits
+        guard rows.contains(where: \.isTimed) else {
+            throw .unsupported(noLimitsMessage)
+        }
+        return rows.map(\.limit)
     }
 
     /// A group's display name without the trailing "models", like "Gemini" for "Gemini Models".
@@ -81,8 +90,22 @@ enum AntigravityUsageParser {
 }
 
 private struct Response: Decodable {
+    let summary: Summary?
     let response: Groups?
     let groups: [Lossy<Group>]?
+
+    struct Summary: Decodable {
+        let response: Groups?
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            response = container.lenient(Groups.self, forKey: .response)
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case response
+        }
+    }
 
     struct Groups: Decodable {
         let groups: [Lossy<Group>]?
@@ -98,11 +121,12 @@ private struct Response: Decodable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case response, groups
+        case summary, response, groups
     }
 
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        summary = container.lenient(Summary.self, forKey: .summary)
         response = container.lenient(Groups.self, forKey: .response)
         groups = container.lenient([Lossy<Group>].self, forKey: .groups)
     }
@@ -183,11 +207,12 @@ private struct Bucket: Decodable {
         isDisabled = container.lenient(Bool.self, forKey: .disabled) ?? false
     }
 
-    /// The row for this bucket and its window length for sorting, or nil if it is disabled or has nothing to show.
+    /// The row for this bucket, its window length for sorting, and whether it has a window or a reset time, or nil
+    /// if it is disabled or has nothing to show.
     ///
     /// A bucket without a fraction is used up, but only if it has a window or a reset time. Without either it
     /// could be anything, so it is skipped rather than shown as 100%.
-    func usageLimit(id: String, groupName: String?) -> (limit: UsageLimit, seconds: Int?)? {
+    func usageLimit(id: String, groupName: String?) -> (limit: UsageLimit, seconds: Int?, isTimed: Bool)? {
         guard !isDisabled else {
             return nil
         }
@@ -214,6 +239,6 @@ private struct Bucket: Decodable {
             severity: nil,
             role: bucketID == AntigravityUsageParser.geminiWeeklyBucketID ? .overallWeekly : nil
         )
-        return (limit, window.flatMap(AntigravityUsageParser.seconds(of:)))
+        return (limit, window.flatMap(AntigravityUsageParser.seconds(of:)), window != nil || resetsAt != nil)
     }
 }

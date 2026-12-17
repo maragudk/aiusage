@@ -1,0 +1,36 @@
+{
+  "groups": [
+    {
+      "buckets": [
+        {
+          "bucketId": "gemini-4-carbon-medium",
+          "displayName": "Gemini 4 Carbon (Medium)",
+          "remainingFraction": 1
+        },
+        {
+          "bucketId": "gemini-4-neon-high",
+          "displayName": "Gemini 4 Neon (High)",
+          "remainingFraction": 1
+        },
+        {
+          "bucketId": "gemini-3.8-flash-low",
+          "displayName": "Gemini 3.8 Flash (Low)",
+          "remainingFraction": 1
+        },
+        {
+          "bucketId": "claude-opus-5-5-max",
+          "displayName": "Claude Opus 5.5 (Max)",
+          "remainingFraction": 1
+        },
+        {
+          "bucketId": "claude-sonnet-5-5-low",
+          "displayName": "Claude Sonnet 5.5 (Low)",
+          "remainingFraction": 1
+        }
+      ],
+      "displayName": "All Models",
+      "description": "Gemini Pro, Gemini Flash, and Claude/GPT models have separate quota pools, each with a per-week and per-5-hour cap; this shows the one closest to being reached."
+    }
+  ],
+  "description": "View your available model quota. Quota refreshes periodically based on your plan."
+}
