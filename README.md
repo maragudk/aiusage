@@ -90,12 +90,13 @@ To start the app when you log in, option-click the menu bar item and turn on "La
 ```
 $ aiusage
 Claude
-  Weekly  82%  resets Fri 18 Dec 21:00 (in 1d 0h)
-  Fable   91%  resets Fri 18 Dec 21:00 (in 1d 0h)
+  Weekly           83%  resets Fri 18 Dec 21:00 (in 22h 46m)
+  Fable            92%  resets Fri 18 Dec 21:00 (in 22h 46m)
 Codex
-  Weekly  11%  resets Tue 22 Dec 09:20 (in 4d 12h)
+  Weekly           11%  resets Tue 22 Dec 09:20 (in 4d 11h)
 Antigravity
-  No Antigravity login found. Run agy and log in first.
+  Gemini · 5-hour   2%  resets Fri 18 Dec 02:00 (in 3h 46m)
+  Gemini · Weekly  81%  resets Tue 22 Dec 18:29 (in 4d 20h)
 ```
 
 The output has one section per provider, always in the order Claude, Codex, Antigravity. Each limit has a line with its name, the percentage used, and when it resets, both absolute and relative. A limit without a reset time has only the name and the percentage. The command prints the limits that the panel shows and skips the ones that the panel skips. The output is plain text without colour, with reset times in English and in your time zone. A provider that isn't set up, which the app would hide, has the line `not set up`. A provider that failed has one line that says what went wrong and what to do about it.
