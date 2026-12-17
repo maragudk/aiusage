@@ -41,11 +41,11 @@ In the app, neither step runs unless you click the button. The [`aiusage` comman
 
 ### Antigravity
 
-The app calls `POST https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary`, the undocumented endpoint that the `agy` CLI itself uses. It authenticates with the OAuth token that `agy` keeps in the login Keychain, in a generic password with the service `gemini` and the account `antigravity`. If that item doesn't exist, the app reads `~/.gemini/antigravity-cli/antigravity-oauth-token`, where `agy` keeps the token when `SSH_TTY` is set.
+The app calls `POST https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary`, the undocumented endpoint that the `agy` CLI itself uses. It authenticates with the OAuth token that `agy` keeps in the login Keychain, in a generic password with the service `gemini`. `agy` 1.6 and later use the account `antigravity-unified`, and keep the token in `~/.gemini/antigravity-cli/antigravity-oauth-token-unified` instead when they don't use the Keychain. The app reads that item, or else that file. If neither exists, it reads the login of older versions: the account `antigravity`, or else `~/.gemini/antigravity-cli/antigravity-oauth-token`, where those versions keep the token when `SSH_TTY` is set.
 
 The app sends the User-Agent of Antigravity's own client, because the endpoint answers other clients with HTTP 403 `SUBSCRIPTION_REQUIRED`. If the endpoint gives the app that answer too, the panel says that Google reports no Antigravity subscription for the account.
 
-The app looks for the CLI at `~/.local/bin/agy`, `/opt/homebrew/bin/agy` and `/usr/local/bin/agy`. If it finds neither the CLI nor the token file, it hides the Antigravity section.
+The app looks for the CLI at `~/.local/bin/agy`, `/opt/homebrew/bin/agy` and `/usr/local/bin/agy`. If it finds neither the CLI nor a token file, it hides the Antigravity section.
 
 The panel shows a row for each model group and window, such as "Gemini · 5-hour" and "Gemini · Weekly". The percentage is the part of the quota that you have used. A new group appears without a code change. The panel doesn't show disabled limits, and it doesn't show the limits for third-party models, such as Claude and GPT, that Antigravity also offers. It recognises those by their limit IDs, which start with `3p-`.
 
@@ -53,7 +53,7 @@ Google's API leaves out a value when it is zero, so a limit without a remaining 
 
 The access token lasts one hour, and `agy` renews it only while it runs. The app doesn't renew it, because that would need Antigravity's OAuth client secret. After an hour without `agy`, the panel therefore shows "Antigravity login expired." and a "Refresh Antigravity login" button.
 
-When you click the button, the app runs `agy models`, which lists the available models. To do that, `agy` renews its own token and saves it in the Keychain. Listing models doesn't use any of your Antigravity quota. The app runs the command with auto-update turned off, with a 60-second time limit, and with `open` and `xdg-open` replaced by stand-ins that fail, so `agy` can't open a browser sign-in.
+When you click the button, the app runs `agy models`, which lists the available models. To do that, `agy` renews its own token and saves it where it keeps its login. If the app read the login from a token file, it sets `SSH_TTY`, so that an `agy` older than 1.6 renews the file and not the Keychain. Listing models doesn't use any of your Antigravity quota. The app runs the command with auto-update turned off, with a 60-second time limit, and with `open` and `xdg-open` replaced by stand-ins that fail, so `agy` can't open a browser sign-in.
 
 If the login still doesn't work after that, for example because the refresh token has expired too, the panel tells you to run `agy` in Terminal and log in again.
 
@@ -102,8 +102,8 @@ To print only some providers, name them: `aiusage claude codex`. The names are `
 
 The exit status is:
 
-- `0` when every provider shown worked
-- `1` when a provider failed, or when a provider that you named isn't set up
+- `0` when every provider shown worked, not counting providers that you didn't name and that aren't set up or logged in
+- `1` when a provider failed, or when a provider that you named isn't set up or logged in
 - `2` for an unknown argument, with the usage on standard error
 
 Each run asks each provider once, all at the same time, and keeps nothing for the next run. Unlike the app, the command therefore doesn't wait after a 429; it prints the error and exits with `1`.
@@ -125,7 +125,7 @@ The app doesn't use the Keychain API for this. Each time Claude Code refreshes i
 
 You don't normally see a Keychain prompt. If macOS does show one, for example to unlock a locked keychain, the app waits 60 seconds for an answer. After that it shows "Reading the Keychain took too long" and tries again later, with a longer wait each time. If you click "Deny", the app shows "Keychain access was denied" and asks again later, with a longer wait each time.
 
-The app reads Antigravity's Keychain item (service `gemini`, account `antigravity`) with the same `security` command. It waits the same 60 seconds and shows the same messages.
+The app reads Antigravity's Keychain item (service `gemini`, account `antigravity-unified` or `antigravity`) with the same `security` command. It waits the same 60 seconds and shows the same messages.
 
 The `aiusage` command reads both items through the same `security` command. Its own code signature therefore doesn't matter, and macOS doesn't prompt for it either.
 
