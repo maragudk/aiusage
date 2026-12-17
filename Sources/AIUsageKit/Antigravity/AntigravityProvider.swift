@@ -9,17 +9,14 @@ import Synchronization
 public struct AntigravityProvider: UsageProvider {
     /// The endpoint for the login of `agy` before 1.6, which those versions use. The production host
     /// `cloudcode-pa.googleapis.com` answers too, but with untouched counters: every bucket full, resetting one
-    /// window from now. So the app doesn't fall back to it.
+    /// window from now. So this provider doesn't fall back to it.
     static let endpoint = URL(string: "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary")!
-    /// The endpoint for agy 1.6's unified login, which `agy usage` uses. For that login, `endpoint` answers with one
-    /// bucket per model, each without a window or a reset time.
-    static let unifiedEndpoint = URL(string: "https://aicode.googleapis.com/v1alpha/remote:getUserQuotaSummary")!
     static let expiredMessage = "Antigravity login expired."
     static let refreshFailedMessage = "Antigravity couldn't refresh its login. Run agy in Terminal and log in again."
     static let noSubscriptionMessage = "Google reports no Antigravity subscription for this account."
 
     /// The client identity of Antigravity's hub. With another User-Agent, `endpoint` answers 403
-    /// `SUBSCRIPTION_REQUIRED`, even for a paid plan, and `unifiedEndpoint` answers 403 `PERMISSION_DENIED`.
+    /// `SUBSCRIPTION_REQUIRED`, even for a paid plan, and the unified login's endpoint answers 403 `PERMISSION_DENIED`.
     static let userAgent: String = {
         #if arch(arm64)
         let arch = "arm64"
@@ -131,7 +128,9 @@ public struct AntigravityProvider: UsageProvider {
         }
         var request: URLRequest
         if isUnified {
-            request = URLRequest(url: Self.unifiedEndpoint)
+            // The endpoint `agy usage` uses for agy 1.6's unified login. For that login, `endpoint` answers with
+            // one bucket per model, each without a window or a reset time.
+            request = URLRequest(url: URL(string: "https://aicode.googleapis.com/v1alpha/remote:getUserQuotaSummary")!)
         } else {
             request = URLRequest(url: Self.endpoint)
             request.httpMethod = "POST"

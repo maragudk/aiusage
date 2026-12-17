@@ -31,7 +31,7 @@ struct AntigravityUsageParserTests {
     @Test
     func `an answer without any window or reset time has no usage limits to show`() throws {
         let data = try Fixture.data("antigravity-quota-all-models")
-        #expect(throws: UsageError.unsupported(AntigravityUsageParser.noLimitsMessage)) {
+        #expect(throws: UsageError.unsupported("Antigravity returned no usage limits.")) {
             try AntigravityUsageParser.parse(data)
         }
     }

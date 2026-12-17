@@ -66,9 +66,32 @@ struct AntigravityProviderTests {
         #expect(request.httpMethod == "GET")
         #expect(request.url?.absoluteString == "https://aicode.googleapis.com/v1alpha/remote:getUserQuotaSummary")
         #expect(request.httpBody == nil)
+        #expect(request.value(forHTTPHeaderField: "Content-Type") == nil)
         #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer test-access-token")
         #expect(request.value(forHTTPHeaderField: "Accept") == "application/json")
         #expect(request.value(forHTTPHeaderField: "User-Agent")?.hasPrefix("antigravity/hub/") == true)
+    }
+
+    @Test
+    func `after a refresh, a unified login is checked at the aicode endpoint`() async throws {
+        let stored = Mutex(credentials(expiresAt: now.addingTimeInterval(-60)))
+        let http = FakeHTTPClient(body: try Fixture.data("antigravity-quota-summary"))
+        let provider = AntigravityProvider(
+            http: http,
+            readCredentials: { .init(data: stored.withLock { $0 }, store: .keychain, isUnified: true) },
+            tokenFiles: [URL(filePath: "/nonexistent")],
+            locateAgy: { URL(filePath: "/bin/echo") },
+            now: { [now] in now },
+            run: { [now] _, _, _, _, _ in
+                stored.withLock { $0 = credentials(expiresAt: now.addingTimeInterval(3_600)) }
+                return .exited(status: 0, output: Data())
+            }
+        )
+
+        try await #require(provider.loginRepair).perform { _ in }
+
+        #expect(http.sentRequests.map(\.url?.host) == ["aicode.googleapis.com"])
+        #expect(http.sentRequests.map(\.httpMethod) == ["GET"])
     }
 
     @Test

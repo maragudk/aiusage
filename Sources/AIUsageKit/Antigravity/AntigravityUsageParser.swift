@@ -1,16 +1,16 @@
 import Foundation
 
-/// Parses the response of `POST https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary`.
+/// Parses the quota summary of `POST https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary`
+/// and of `GET https://aicode.googleapis.com/v1alpha/remote:getUserQuotaSummary`.
 ///
-/// A live response is `{"groups": [{"displayName": "Gemini Models", "buckets": [{"bucketId": "gemini-5h",
-/// "window": "5h", "remainingFraction": 0.93, "resetTime": "…"}, …]}, …]}`. The response of
-/// `GET https://aicode.googleapis.com/v1alpha/remote:getUserQuotaSummary` has the same groups wrapped in
-/// `{"summary": {"response": {…}}}`. Community tools also report the groups wrapped in `{"response": {…}}`, and
-/// the fraction nested in `"remaining": {"remainingFraction": …}`.
+/// The first answers `{"groups": [{"displayName": "Gemini Models", "buckets": [{"bucketId": "gemini-5h",
+/// "window": "5h", "remainingFraction": 0.93, "resetTime": "…"}, …]}, …]}`, and the second the same groups wrapped
+/// in `{"summary": {"response": {…}}}`. Community tools also report the groups wrapped in `{"response": {…}}`, and
+/// the fraction nested in `"remaining": {"remainingFraction": …}`. Both endpoints are undocumented, so every field
+/// is optional and odd values are skipped rather than fatal.
 ///
-/// An answer in which no bucket has a window or a reset time has no limits to show. The old endpoint gives
-/// agy 1.6's unified login such an answer: one bucket per model, each with only a remaining fraction.
-/// The endpoint is undocumented, so every field is optional and odd values are skipped rather than fatal.
+/// An answer in which no bucket has a window or a reset time, such as one bucket per model with only a remaining
+/// fraction, has no limits to show.
 ///
 /// Buckets of third-party models, such as Claude and GPT through Google, are left out: the panel shows Google's own
 /// models only. They are told apart by their bucket ID, `3p-5h` and `3p-weekly`, rather than by the group's name.
@@ -18,7 +18,6 @@ enum AntigravityUsageParser {
     static let thirdPartyBucketPrefix = "3p-"
     /// The bucket of Gemini's weekly limit, which the menu bar shows.
     static let geminiWeeklyBucketID = "gemini-weekly"
-    static let noLimitsMessage = "Antigravity returned no usage limits."
 
     static func parse(_ data: Data) throws(UsageError) -> [UsageLimit] {
         let response: Response
@@ -44,7 +43,7 @@ enum AntigravityUsageParser {
             throw .invalidResponse
         }
         guard rows.contains(where: \.isTimed) else {
-            throw .unsupported(noLimitsMessage)
+            throw .unsupported("Antigravity returned no usage limits.")
         }
         return rows.map(\.limit)
     }

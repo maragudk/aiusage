@@ -70,7 +70,7 @@ struct AntigravityCredentials: Sendable, Equatable {
     struct StoredLogin: Sendable, Equatable {
         let data: Data
         let store: Store
-        /// Whether it is agy 1.6's unified login, which has its own quota endpoint.
+        /// Whether it was read from where agy 1.6 and later keep their unified login.
         let isUnified: Bool
     }
 
