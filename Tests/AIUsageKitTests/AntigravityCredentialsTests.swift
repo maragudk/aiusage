@@ -4,7 +4,9 @@ import Testing
 @testable import AIUsageKit
 
 /// Decodes credentials from test strings. Nothing here touches the real Keychain or `~/.gemini`.
-struct AntigravityCredentialsTests {
+final class AntigravityCredentialsTests {
+    /// A home directory of this test's own, with token files only where a test writes them.
+    private let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
     private let now = Date(timeIntervalSince1970: 1_795_600_000)
     private let json = #"{"token": {"access_token": "test-access-token", "token_type": "Bearer", "refresh_token": "test-refresh", "expiry": "2026-11-24T11:57:21.411177+01:00", "expires_in": 3599}, "auth_method": "consumer"}"#
 
@@ -83,9 +85,12 @@ struct AntigravityCredentialsTests {
         #expect(credentials.expiresAt == (try Fixture.date("2026-12-17T21:00:01.702461Z")))
     }
 
-    /// A temporary directory with the token files that `present` names, holding `json`.
+    deinit {
+        try? FileManager.default.removeItem(at: home)
+    }
+
+    /// The locations in this test's home, with the token files that `present` names, holding `json`.
     private func locations(present: [String] = []) throws -> [AntigravityCredentials.Location] {
-        let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         let locations = AntigravityCredentials.locations(home: home)
         for location in locations where present.contains(location.keychainAccount) {
             try FileManager.default.createDirectory(at: location.tokenFile.deletingLastPathComponent(), withIntermediateDirectories: true)

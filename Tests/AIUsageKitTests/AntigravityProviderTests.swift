@@ -163,13 +163,13 @@ struct AntigravityProviderTests {
         }
 
         if viaRepair {
-            await try #require(provider.loginRepair).perform { _ in }
+            try await #require(provider.loginRepair).perform { _ in }
         } else {
-            await try #require(provider.loginRefresh).perform()
+            try await #require(provider.loginRefresh).perform()
         }
 
         let environment = try #require(runner.calls.first?.environment)
-        #expect(environment["SSH_TTY"] == ProcessInfo.processInfo.environment["SSH_TTY"] ?? "/dev/tty")
+        #expect(environment["SSH_TTY"]?.isEmpty == false)
     }
 
     @Test
@@ -180,7 +180,7 @@ struct AntigravityProviderTests {
             try await provider.fetchLimits()
         }
 
-        await try #require(provider.loginRefresh).perform()
+        try await #require(provider.loginRefresh).perform()
 
         let environment = try #require(runner.calls.first?.environment)
         #expect(environment["SSH_TTY"] == nil)

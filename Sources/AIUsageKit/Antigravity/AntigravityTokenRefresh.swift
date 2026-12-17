@@ -22,8 +22,10 @@ struct AntigravityTokenRefresh: Sendable {
     ) async -> CommandResult
 
     let agy: URL
-    /// Whether the login was read from a token file rather than the Keychain. Asked when the refresh runs.
+    /// Whether `agy` should renew its token file rather than the Keychain. Asked each time the refresh runs.
     var refreshesTokenFile: @Sendable () -> Bool = { false }
+    /// The environment that the command's environment starts from.
+    var inheritedEnvironment = ProcessInfo.processInfo.environment
     var timeout: Duration = .seconds(60)
     var runCommand: Runner = Command.run
 
@@ -54,20 +56,22 @@ struct AntigravityTokenRefresh: Sendable {
         return await runCommand(agy, ["models"], timeout, environment(shims: directory), directory)
     }
 
-    /// This process's environment with the shims and the CLI's directory first on `PATH`, since a GUI app doesn't
-    /// get the shell's `PATH`.
+    /// The inherited environment with the shims and the CLI's directory first on `PATH`, followed by the usual
+    /// install directories, because the inherited `PATH` may not be a login shell's.
     ///
-    /// `agy` before 1.6 keeps its login in the token file when `SSH_TTY` is set, and in the Keychain otherwise, so
-    /// `SSH_TTY` is set only when the login was read from the token file. agy 1.6 chooses its store itself, whatever
+    /// `agy` before 1.6 keeps its login in the token file when `SSH_TTY` is set and not empty, and in the Keychain
+    /// otherwise, so `SSH_TTY` is set only to renew the token file. agy 1.6 chooses its store itself, whatever
     /// `SSH_TTY` says.
     private func environment(shims: URL) -> [String: String] {
-        var environment = ProcessInfo.processInfo.environment
+        var environment = inheritedEnvironment
         let paths = [shims.path, agy.deletingLastPathComponent().path, "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
         environment["PATH"] = (paths + [environment["PATH"]].compactMap(\.self)).joined(separator: ":")
         environment["BROWSER"] = shims.appending(path: "open").path
         environment["AGY_CLI_DISABLE_AUTO_UPDATE"] = "true"
         if refreshesTokenFile() {
-            environment["SSH_TTY"] = environment["SSH_TTY"] ?? "/dev/tty"
+            if environment["SSH_TTY", default: ""].isEmpty {
+                environment["SSH_TTY"] = "/dev/tty"
+            }
         } else {
             environment["SSH_TTY"] = nil
         }

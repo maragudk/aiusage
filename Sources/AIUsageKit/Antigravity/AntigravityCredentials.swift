@@ -8,7 +8,7 @@ import Foundation
 ///
 /// The value is `go-keyring-base64:` and then base64 of JSON in the shape of Go's `oauth2.Token`:
 /// `{"auth_method": …, "token": {"access_token", "token_type", "refresh_token", "expiry"}}`, where `expiry` is
-/// RFC 3339. agy 1.6 adds `unified` and `id_token_email`, which aren't read here. The token file holds the same JSON.
+/// RFC 3339. agy 1.6 adds `"unified": true`, which isn't read here. The token file holds the same JSON.
 struct AntigravityCredentials: Sendable, Equatable {
     static let keychainService = "gemini"
     static let notLoggedInMessage = "No Antigravity login found. Run agy and log in first."
@@ -84,8 +84,8 @@ struct AntigravityCredentials: Sendable, Equatable {
 
     /// The stored login from the first location that has one: its Keychain item, or else its token file.
     ///
-    /// The Keychain is read through the `security` tool, like Claude's. See `KeychainPassword`. A Keychain error
-    /// other than a missing item stops the search, so a denied or timed-out read never falls back to an older login.
+    /// The Keychain is read with `KeychainPassword`. A Keychain error other than a missing item stops the search, so a
+    /// denied or timed-out read never falls back to an older login.
     static func read(
         locations: [Location] = locations(),
         run: Command.Runner = Command.run

@@ -1,9 +1,9 @@
 import Foundation
 import Synchronization
 
-/// Antigravity CLI (`agy`) quota, read with the OAuth login that `agy` keeps in the login Keychain.
+/// Antigravity CLI (`agy`) quota, read with the OAuth login that `agy` keeps in the login Keychain or its token file.
 ///
-/// The Keychain is re-read on every fetch and never written. The access token lasts an hour, and only `agy`
+/// The login is re-read on every fetch and never written. The access token lasts an hour, and only `agy`
 /// renews it, while it runs. The app doesn't renew it, because that would need Antigravity's OAuth client
 /// secret. When the token has expired, `loginRepair` lets `agy` renew it.
 public struct AntigravityProvider: UsageProvider {
@@ -77,7 +77,7 @@ public struct AntigravityProvider: UsageProvider {
     }
 
     /// Whether `agy` is installed or one of its token files exists. The Keychain isn't checked here, because this
-    /// runs on every refresh and a Keychain read can wait on a prompt.
+    /// property is synchronous and a Keychain read can wait on a prompt.
     public var isAvailable: Bool {
         locateAgy() != nil || tokenFiles.contains { FileManager.default.fileExists(atPath: $0.path) }
     }
