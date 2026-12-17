@@ -2,7 +2,8 @@
 enum Invocation: Equatable {
     /// Print the usage text.
     case help
-    /// Show the providers with these IDs, once each, in the order first named. Empty means every provider.
+    /// Show the providers with these IDs, each listed once. Empty means every provider. The output keeps the
+    /// providers' own order, whatever the order of the names.
     case show(named: [String])
     /// An argument that isn't a provider name or a help flag.
     case badArgument(String)

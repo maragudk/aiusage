@@ -37,7 +37,7 @@ If the Codex login has expired, the panel shows a "Refresh Codex login" button. 
 1. The app starts `codex app-server` and asks it to refresh its own token (`account/read` with `refreshToken: true`). This doesn't use any of your Codex usage.
 2. If the usage endpoint still rejects the login after that, the app runs `codex login`, which opens the sign-in page in your browser.
 
-Neither step runs unless you click the button.
+In the app, neither step runs unless you click the button. The [`aiusage` command](#command-line-tool) runs the first step on its own, and never the second.
 
 ### Antigravity
 
@@ -57,7 +57,7 @@ When you click the button, the app runs `agy models`, which lists the available 
 
 If the login still doesn't work after that, for example because the refresh token has expired too, the panel tells you to run `agy` in Terminal and log in again.
 
-The app doesn't run `agy` unless you click the button.
+The app doesn't run `agy` unless you click the button. The [`aiusage` command](#command-line-tool) runs `agy models` on its own.
 
 ## Install
 
@@ -69,16 +69,53 @@ script/install
 
 The script:
 
-1. builds a release binary
+1. builds release binaries of the app and the [`aiusage` command](#command-line-tool)
 2. assembles `AIUsage.app` (bundle ID `dk.maragu.aiusage`, no Dock icon)
-3. signs it with your first "Apple Development" identity, or ad hoc if you have none
-4. copies it to `/Applications` and launches it, quitting any running copy first
+3. signs both with your first "Apple Development" identity, or ad hoc if you have none
+4. copies the command to `~/.local/bin/aiusage`
+5. copies the app to `/Applications` and launches it, quitting any running copy first
 
-`script/install --build` only builds and signs `.build/AIUsage.app`. `VERSION=1.2.3 script/install` sets the version.
+`script/install --build` only builds and signs `.build/AIUsage.app` and `.build/aiusage`. `script/install --cli` builds, signs and installs only the command. `VERSION=1.2.3 script/install` sets the app's version.
 
 Run the tests with `swift test`.
 
 To start the app when you log in, option-click the menu bar item and turn on "Launch at login".
+
+## Command-line tool
+
+`aiusage` prints the limits that the panel shows, for shells and agents:
+
+```
+$ aiusage
+Claude
+  Weekly  82%  resets Fri 18 Dec 21:00 (in 1d 0h)
+  Fable   91%  resets Fri 18 Dec 21:00 (in 1d 0h)
+Codex
+  Weekly  11%  resets Tue 22 Dec 09:20 (in 4d 12h)
+Antigravity
+  No Antigravity login found. Run agy and log in first.
+```
+
+The output has one section per provider, always in the order Claude, Codex, Antigravity. Each limit has a line with its name, the percentage used, and when it resets, both absolute and relative. A limit without a reset time has only the name and the percentage. The command prints the limits that the panel shows and skips the ones that the panel skips. The output is plain text without colour, with reset times in English and in your time zone. A provider that isn't set up, which the app would hide, has the line `not set up`. A provider that failed has one line that says what went wrong and what to do about it.
+
+To print only some providers, name them: `aiusage claude codex`. The names are `claude`, `codex` and `antigravity`, or `agy` for short. `aiusage -h` or `aiusage --help` prints the usage.
+
+The exit status is:
+
+- `0` when every provider shown worked
+- `1` when a provider failed, or when a provider that you named isn't set up
+- `2` for an unknown argument, with the usage on standard error
+
+Each run asks each provider once, all at the same time, and keeps nothing for the next run. Unlike the app, the command therefore doesn't wait after a 429; it prints the error and exits with `1`.
+
+When a Codex or Antigravity login has expired, the command lets the tool refresh it, and then asks the provider once more:
+
+- For Codex, it runs only the `codex app-server` refresh, the first step of the app's "Refresh Codex login" button. It never runs `codex login`.
+- For Antigravity, it runs `agy models`, as the app's "Refresh Antigravity login" button does.
+
+Neither refresh opens a browser or uses any of your quota. If the login is still expired afterwards, the error line says what to run: `codex login`, or `agy`. Only Claude Code can refresh a Claude token, so for Claude the line says to open Claude Code.
+
+`script/install` installs the command to `~/.local/bin/aiusage` along with the app. To install only the command, run `script/install --cli`.
 
 ## Keychain access
 
@@ -90,13 +127,15 @@ You don't normally see a Keychain prompt. If macOS does show one, for example to
 
 The app reads Antigravity's Keychain item (service `gemini`, account `antigravity`) with the same `security` command. It waits the same 60 seconds and shows the same messages.
 
+The `aiusage` command reads both items through the same `security` command. Its own code signature therefore doesn't matter, and macOS doesn't prompt for it either.
+
 The panel says the token expired only when its expiry time in the Keychain item has passed, or when the API rejects it with HTTP 401. A Keychain error has its own message.
 
 ## Credential safety
 
 The app reads credentials that belong to other tools, so it handles them carefully:
 
-- **Read only.** The app never writes a Keychain item, its access settings, `auth.json` or the Antigravity token file, and it never refreshes a token itself. Claude Code rotates its token, and a Codex refresh token works only once, so a refresh from another app could log those tools out. The app only asks Codex and `agy` to refresh their own logins, and only when you click that provider's button.
+- **Read only.** The app never writes a Keychain item, its access settings, `auth.json` or the Antigravity token file, and it never refreshes a token itself. Claude Code rotates its token, and a Codex refresh token works only once, so a refresh from another app could log those tools out. The app only asks Codex and `agy` to refresh their own logins, and only when you click that provider's button. The `aiusage` command asks them without a click, but only in ways that can't open a browser or use quota.
 - **Re-read on every refresh.** The app reads credentials again for each request and keeps them in memory only for that request.
 - **Sent only to the provider.** Tokens go only to `api.anthropic.com`, `chatgpt.com` and `daily-cloudcode-pa.googleapis.com` over HTTPS. The app refuses redirects, so a token can't be sent anywhere else, and it doesn't store cookies or cache responses.
 - **No secrets in logs.** The app logs with `os.Logger` under the subsystem `dk.maragu.aiusage`. It records only the provider, the HTTP status and an error category, and never tokens, headers or response bodies. Each refresh logs a `refresh` line and then one `fetch ok` or `fetch failed` line per provider. To read the log:
